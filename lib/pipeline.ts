@@ -8,7 +8,7 @@ import { check, draft, save, storePosts, enqueue } from "./editor";
 import { collect, acquire } from "./research";
 type Config = typeof defaults;
 import { prepare, verified } from "./naver";
-import { sourceInfo, recentX, candidates, logX } from "./x";
+import { xSourceEligible, sourceInfo, recentX, candidates, logX } from "./x";
 type Context = {
   library?: boolean;
   draftAfterCollection?: boolean;
@@ -338,7 +338,7 @@ async function execute(
     }
     const related =
       !source && c.kind === "질문형"
-        ? await sql`select p.id,p.data->>'title' title,n.external_url is not null naver from published p join articles a using(id) left join confirmed_naver n on n.article_id=p.id where not p.paid and p.published_at<=now() and (select result->>'pass' from fact_checks where article_id=p.id and version=a.version order by created desc limit 1)='true' order by p.published_at desc limit 40`
+        ? await sql`select p.id,p.data->>'title' title,n.external_url is not null naver from published p join articles a using(id) left join confirmed_naver n on n.article_id=p.id where not p.paid and p.published_at<=now() and ${xSourceEligible} order by p.published_at desc limit 40`
         : [];
     const input = post
       ? {

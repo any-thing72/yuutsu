@@ -204,7 +204,9 @@ try {
     )[0].status,
     "취소",
   );
-  await page.getByLabel("제목", { exact: true }).fill("직접 수정한 원고");
+  await page
+    .getByLabel("제목", { exact: true })
+    .fill("하루를 돌아보면 어떤 순간이 먼저 떠오를까?");
   await page.getByText("AI 재검증 없이 저장", { exact: true }).click();
   await skip.click();
   await page.getByText("발행 요청", { exact: true }).click();
@@ -215,7 +217,7 @@ try {
   assert.equal(
     (await sql`select data->>'title' title from published where id=${a.id}`)[0]
       .title,
-    "직접 수정한 원고",
+    "하루를 돌아보면 어떤 순간이 먼저 떠오를까?",
   );
   assert.equal(
     (
@@ -228,6 +230,19 @@ try {
       await sql`select 1 from pipeline_jobs where context->>'article'=${a.id} and status in ('대기','실행 중')`
     ).length,
     0,
+  );
+  const [linked] =
+    await sql`select * from x_posts where source=${a.id} and version=(select version from articles where id=${a.id})`;
+  assert.equal(linked.state, "검토 대기");
+  assert.equal(linked.approval, null);
+  assert.equal(linked.due, null);
+  await page.locator('a[href="/admin/x/' + linked.id + '"]').click();
+  await page.getByText("참고 기사와 근거 확인 ↗").waitFor();
+  assert.equal(
+    await page
+      .locator('select[name=source] option[value="' + a.id + '"]')
+      .count(),
+    1,
   );
   console.log("Editor browser workflow passed");
   const [locked] = await sql`select id from published where paid`;

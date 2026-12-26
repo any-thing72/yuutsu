@@ -217,6 +217,10 @@ async function Review({
     await sql`select * from editorial_approvals where article_id=${id} order by created desc`;
   const [x] =
     await sql`select * from channel_posts where article_id=${id} and channel='x'`;
+  const linkedPosts =
+    a.status === "발행"
+      ? await sql`select id,state from x_posts where source=${id} and version=${v} and state not in ('반려','재검토') order by updated desc`
+      : [];
   const [access] =
     await sql`select paid from content_access_policies where article=${id}`;
   const [job] =
@@ -375,7 +379,21 @@ async function Review({
           </small>
         )}
         {ready && <Naver id={id} v={v} paid={!!access?.paid} />}{" "}
-        {ready && !access?.paid && (
+        {a.status === "발행" && !access?.paid && (
+          <>
+            {linkedPosts.map((post) => (
+              <Link key={post.id} href={"/admin/x/" + post.id}>
+                X 게시물 · {post.state} ↗
+              </Link>
+            ))}
+            {!linkedPosts.length && !x && (
+              <Link href={"/admin/x?view=write&source=" + id}>
+                이 기사로 X 원고 작성 ↗
+              </Link>
+            )}
+          </>
+        )}
+        {ready && !access?.paid && (!!x || !linkedPosts.length) && (
           <>
             <h2>X 게시물</h2>
             <Link href="/admin/x?view=write">링크 없이 X 전용 원고 작성</Link>

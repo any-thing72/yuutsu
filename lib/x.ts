@@ -5,10 +5,15 @@ import { z } from "zod";
 import twitter from "twitter-text";
 type Row = Record<string, any>;
 export const finalText = (p: Row) => p.body + (p.link ? "\n\n" + p.link : "");
+// All source pickers and send-time checks use the same published revision.
+export const xSourceEligible = sql`a.status='발행' and (
+ (select result->>'pass' from fact_checks where article_id=p.id and version=a.version order by created desc limit 1)='true'
+ or exists(select from editorial_approvals e where e.article_id=p.id and e.version=a.version
+ and e.channel='web' and e.revoked is null and e.snapshot->>'reviewMode'='manual'))`;
 export async function sourceInfo(t: Tx, id?: string | null) {
   if (!id) return null;
   const [r] =
-    await t`select a.id,a.version,p.data,n.external_url from published p join articles a using(id) left join confirmed_naver n on n.article_id=p.id where p.id=${id} and not p.paid and a.status='발행' and p.published_at<=now() and (select result->>'pass' from fact_checks where article_id=p.id and version=a.version order by created desc limit 1)='true' for share of p`;
+    await t`select a.id,a.version,p.data,n.external_url from published p join articles a using(id) left join confirmed_naver n on n.article_id=p.id where p.id=${id} and not p.paid and p.published_at<=now() and ${xSourceEligible} for share of p`;
   check(r, "검증을 통과한 무료 발행 기사를 선택하세요.");
   return r;
 }
@@ -84,7 +89,7 @@ export async function autoBrief() {
     if (!due) return;
     const { next } = await xPlan(t);
     const [r] =
-      await t`select p.id from published p join articles a using(id) where not paid and p.published_at<=now() and (select result->>'pass' from fact_checks where article_id=p.id and version=a.version order by created desc limit 1)='true' order by (select count(*) from x_posts where source=p.id),published_at desc limit 1`;
+      await t`select p.id from published p join articles a using(id) where not paid and p.published_at<=now() and ${xSourceEligible} order by (select count(*) from x_posts where source=p.id),published_at desc limit 1`;
     if (next === types[2] && !r) {
       await t`insert into pipeline_jobs(stage,until_stage,context,status,error) values(13,13,'{}','실패','검증된 무료 기사 없음')`;
       return;

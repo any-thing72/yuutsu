@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "../lib/db";
 import { types } from "../lib/x-policy";
-import { finalText, xPlan } from "../lib/x";
+import { xSourceEligible, finalText, xPlan } from "../lib/x";
 import { Clip } from "./clipboard";
 import { XForm } from "./x-form";
 import { changeX } from "./x-action";
@@ -135,7 +135,9 @@ async function Detail({
           ? "기사에서 발행"
           : p.candidate
             ? "AI 후보 편집"
-            : "직접 작성"}
+            : p.source
+              ? "기사 연결"
+              : "직접 작성"}
       </p>
       <p className="text-lg whitespace-pre-wrap">{text}</p>
       {p.source && (
@@ -323,7 +325,7 @@ export async function XDesk({
       : [];
   const plan: Row = await sql.begin(xPlan);
   const articles =
-    await sql`select a.id,a.title from published p join articles a using(id) where not paid and p.published_at<=now() and (select result->>'pass' from fact_checks where article_id=p.id and version=a.version order by created desc limit 1)='true' order by p.published_at desc`;
+    await sql`select a.id,a.title from published p join articles a using(id) where not paid and p.published_at<=now() and ${xSourceEligible} order by p.published_at desc`;
   const nav = (
     <div className="bar desk-menu" role="navigation" aria-label="X 콘텐츠">
       {Object.entries({
@@ -397,7 +399,9 @@ export async function XDesk({
       </SettingsForm>
     );
   } else if (view === "write") {
-    let p: Row = { kind: plan.next };
+    let p: Row = articles.some((a) => a.id === q.source)
+      ? { kind: "질문형", source: q.source, mode: "web" }
+      : { kind: plan.next };
     if (q.run) {
       const [r] =
         await sql`select input,output from agent_runs where id=${q.run} and stage=13 and status='완료'`;

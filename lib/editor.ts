@@ -114,8 +114,69 @@ export async function release(t: Tx, id: string, version: number) {
       ).length,
     "현재 버전의 승인이 필요합니다.",
   );
-  await t`insert into published(id,data) values(${id},${json(await snapshot(t, id))}::text::jsonb)`;
+  const article = await snapshot(t, id);
+  const [published] =
+    await t`insert into published(id,data) values(${id},${json(article)}::text::jsonb) returning paid`;
   await t`update articles set status='발행' where id=${id}`;
+  if (!published.paid && process.env.SITE_URL) {
+    // A draft must never block an otherwise valid web release.
+    try {
+      await t.savepoint(async (tx) => {
+        if (
+          (
+            await tx`select 1 from x_posts where source=${id} and version=${version}
+          union all select 1 from channel_posts where article_id=${id} and version=${version} and channel='x'`
+          ).length
+        )
+          return;
+        const title = String(a.title).trim();
+        const intro = article.blocks
+          .find((b) => b.type === "문단")
+          ?.text?.split(/(?<=[.!?。])\s/)[0];
+        const link = process.env.SITE_URL + "/article/" + id;
+        const body = [
+          intro && intro !== title ? intro + "\n\n" + title : "",
+          title,
+        ].find(
+          (b) =>
+            b &&
+            /[?？]$/.test(b) &&
+            !twitter.extractUrls(b).length &&
+            twitter.parseTweet(b + "\n\n" + link).valid,
+        );
+        if (!body) return;
+        review(body, true);
+        await uniqueX(tx, body);
+        const needs = needsFact(body);
+        if (
+          needs &&
+          !(await tx`select 1 from settings where data->>'enabled'='true'`)
+            .length
+        )
+          return;
+        const [post] =
+          await tx`insert into x_posts(kind,body,subject,source,version,link,needs_check) values('질문형',${body},${title},${id},${version},${link},${needs}) returning id,revision`;
+        await tx`insert into x_events select id,'website','articleDraft',to_jsonb(p),now() from x_posts p where id=${post.id}`;
+        if (needs)
+          await enqueue(
+            14,
+            14,
+            {
+              post: post.id,
+              revision: post.revision,
+              topic: "x:" + post.id + ":" + post.revision,
+            },
+            tx,
+          );
+      });
+    } catch (error) {
+      console.warn(
+        "X draft skipped",
+        id,
+        error instanceof Error ? error.message : "unknown",
+      );
+    }
+  }
 }
 // Legacy editor saves queued a standalone check in the same transaction.
 // Generated drafts and later recheck requests do not have that provenance.
