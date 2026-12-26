@@ -3,13 +3,14 @@ import OpenAI from "openai";
 import { z } from "zod";
 import { sql, json, settings, Tx } from "./db";
 import { defaults } from "./model";
-import { check, draft, save, storePosts } from "./editor";
+import { check, draft, save, storePosts, enqueue } from "./editor";
 import { collect, acquire } from "./research";
 type Config = typeof defaults;
 import { prepare, verified } from "./naver";
 import { sourceInfo, recentX, candidates, logX } from "./x";
 type Context = {
   library?: boolean;
+  draftAfterCollection?: boolean;
   legacy?: string;
   source?: string;
   post?: string;
@@ -152,7 +153,7 @@ async function generate(
     timeout: 120000,
   }).responses.create({
     model: cfg.model,
-    input,
+    input: "다음 자료를 검토하여 요청한 JSON 객체로 답하세요.\n" + input,
     instructions,
     max_output_tokens: cfg.tokens,
     store: false,
@@ -258,7 +259,9 @@ function excerpts(d: RecordData, count: number, stage: number) {
       date: d.metadata.date,
       journal: d.metadata.journal,
       authors: d.metadata.authors?.slice(0, 250),
-      abstract: d.metadata.abstract?.slice(0, 1500),
+      abstract: d.sections.length
+        ? d.metadata.abstract?.slice(0, 1500)
+        : undefined,
     },
     sections: parts
       .slice(0, Math.floor(max / width))
@@ -647,11 +650,17 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
       const next = !stop && job.stage < job.until_stage;
       await t`update agent_runs set status=${stop || "완료"},output=${json(result.out)}::text::jsonb where id=${run.id}`;
       await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${job.stage + Number(next)},status=${stop || (next ? "대기" : "완료")},updated=now() where id=${job.id}`;
+      if (!next && c.draftAfterCollection && job.until_stage === 1)
+        await enqueue(2, 8, { library: true }, t);
     });
   } catch (e) {
     const error = failure(e);
     await sql`update agent_runs set status='실패',error=${error} where id=${run.id}`;
-    await sql`update pipeline_jobs set status='실패',error=${error},updated=now() where id=${job.id}`;
+    await sql.begin(async (t) => {
+      await t`update pipeline_jobs set status='실패',error=${error},updated=now() where id=${job.id}`;
+      if (c.draftAfterCollection && job.until_stage === 1)
+        await enqueue(2, 8, { library: true }, t);
+    });
     onFailure?.(job.stage);
   }
   return true;
