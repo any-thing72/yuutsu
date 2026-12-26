@@ -1,0 +1,338 @@
+import { z } from "zod";
+import { review, uniqueX, needsFact } from "./x-policy";
+import twitter from "twitter-text";
+import { block } from "./model";
+import { sql, json, Tx } from "./db";
+export const draft = z.object({
+  title: z.string().trim().min(1),
+  category: z.string().min(1),
+  cover: z
+    .string()
+    .regex(/^\/print-[0-3]\.webp$/)
+    .nullable()
+    .optional(),
+  blocks: z.array(block).min(1),
+  refs: z.array(z.object({ id: z.uuid(), location: z.string().min(1) })).min(1),
+});
+export const check = (ok: unknown, message: string) => {
+  if (!ok) throw Error(message);
+};
+export function xPosts(posts: string[], id: string) {
+  check(process.env.SITE_URL, "SITE_URL 설정이 필요합니다.");
+  check(
+    posts.length && posts.every((p) => p.trim() && twitter.parseTweet(p).valid),
+    "X 게시물 길이 또는 형식을 확인하세요.",
+  );
+  check(
+    posts.at(-1)?.includes(process.env.SITE_URL + "/article/" + id),
+    "마지막 게시물에 기사 링크가 필요합니다.",
+  );
+  for (const p of posts) {
+    if (p.replace(/https?:\/\/\S+/g, "").trim()) review(p);
+  }
+  return posts;
+}
+export async function enqueue(
+  stage: number,
+  until: number,
+  context: Record<string, unknown>,
+  t: Tx | typeof sql = sql,
+) {
+  await t`insert into pipeline_jobs(stage,until_stage,context) values(${stage},${until},${json(context)}::text::jsonb)`;
+}
+export async function revoke(t: Tx, id: string, channel = "") {
+  check(
+    !(
+      await t`select 1 from publication_jobs where article_id=${id} and status in ('발행 중','확인 필요')`
+    ).length,
+    "발행 결과를 먼저 확인하세요.",
+  );
+  await t`update editorial_approvals set revoked=now() where article_id=${id} and revoked is null and (${channel}='' or channel=${channel})`;
+  await t`update publication_jobs set status='취소' where article_id=${id} and status='예약' and (${channel}='' or channel=${channel})`;
+  if (!channel) await t`delete from published where id=${id}`;
+}
+export async function save(
+  t: Tx,
+  input: unknown,
+  id?: string,
+  version?: number,
+  topic?: string,
+  status = "검증 중",
+) {
+  const data = draft.parse(input);
+  if (id) {
+    const [a] = await t`select * from articles where id=${id} for update`;
+    check(a.version === version, "다른 버전이 저장되었습니다. 새로고침하세요.");
+    await revoke(t, id);
+    await t`delete from channel_posts where article_id=${id}`;
+    await t`delete from article_blocks where article_id=${id}`;
+    await t`delete from article_citations where article_id=${id}`;
+    await t`update articles set title=${data.title},category=${data.category},cover=${data.cover || null},status=${status},version=version+1,updated=now() where id=${id}`;
+  } else {
+    const [a] =
+      await t`insert into articles(topic_id,title,category,cover,status) values(${topic || null},${data.title},${data.category},${data.cover || null},${status}) returning id`;
+    id = a.id as string;
+  }
+  const v = (version || 0) + 1;
+  for (const [i, b] of data.blocks.entries())
+    await t`insert into article_blocks values(${id},${i},${json(b)}::text::jsonb)`;
+  for (const [i, r] of data.refs.entries())
+    await t`insert into article_citations values(${id},${r.id},${i},${r.location})`;
+  await t`insert into article_versions(article_id,version,data) values(${id},${v},${json(data)}::text::jsonb)`;
+  return { article: id, version: v };
+}
+export async function snapshot(t: Tx, id: string) {
+  const [a] =
+    await t`select id,title,category,cover from articles where id=${id}`;
+  const refs =
+    await t`select s.title,s.doi,s.pmid,c.location,s.metadata->>'authors' authors,s.metadata->>'sourceUrl' source_url from article_citations c join sources s on s.id=c.source_id where article_id=${id} order by position`;
+  return {
+    ...a,
+    blocks: (
+      await t`select block from article_blocks where article_id=${id} order by position`
+    ).map((r) => r.block),
+    refs: refs.map((r) => ({
+      title: [r.authors, r.title].filter(Boolean).join(". "),
+      location: r.location,
+      url: r.source_url
+        ? r.source_url
+        : r.doi
+          ? "https://doi.org/" + encodeURI(r.doi)
+          : r.pmid
+            ? "https://pubmed.ncbi.nlm.nih.gov/" + r.pmid
+            : "",
+    })),
+  };
+}
+export async function release(t: Tx, id: string, version: number) {
+  const [a] = await t`select * from articles where id=${id} for update`;
+  check(
+    a.version === version &&
+      a.status === "승인" &&
+      (
+        await t`select 1 from editorial_approvals where article_id=${id} and version=${version} and revoked is null and channel='web'`
+      ).length,
+    "현재 버전의 승인이 필요합니다.",
+  );
+  await t`insert into published(id,data) values(${id},${json(await snapshot(t, id))}::text::jsonb)`;
+  await t`update articles set status='발행' where id=${id}`;
+}
+export async function command(
+  id: string,
+  v: number,
+  op: string,
+  actor: string,
+  value = "",
+  due = "",
+  channel = "web",
+) {
+  check(["web", "x"].includes(channel), "채널 확인 필요");
+  await sql.begin(async (t) => {
+    const [a] = await t`select * from articles where id=${id} for update`;
+    check(a?.version === v, "최신 버전을 다시 열어 주세요.");
+    const [policy] =
+      await t`select * from content_access_policies where article=${id}`;
+    if (channel === "x" || op === "xsave" || op === "xgen")
+      check(
+        !policy?.paid || op === "cancel",
+        "유료 원고는 X에 발행할 수 없습니다.",
+      );
+    if (op === "approve" && policy?.risk === "전문가 검토")
+      check(
+        (
+          await t`select 1 from expert_reviews where article=${id} and version=${v}`
+        ).length,
+        "이 버전의 전문가 감수가 필요합니다.",
+      );
+    const [fact] =
+      await t`select result from fact_checks where article_id=${id} and version=${v} order by created desc limit 1`;
+    const [x] =
+      await t`select * from channel_posts where article_id=${id} and channel='x' and version=${v}`;
+    if (
+      (op === "approve" ||
+        op === "publish" ||
+        op === "xgen" ||
+        op === "xsave") &&
+      fact?.result.sensitive
+    )
+      check(
+        (
+          await t`select 1 from expert_reviews where article=${id} and version=${v}`
+        ).length,
+        "전문가 감수가 필요합니다.",
+      );
+    if (
+      fact?.result.help &&
+      policy?.paid &&
+      ["approve", "publish"].includes(op)
+    )
+      throw Error("위기 및 의료 이용 정보는 무료로 공개하세요.");
+    const passed =
+      fact?.result.pass && ["검토 대기", "승인", "발행"].includes(a.status);
+    if (op === "approve") {
+      check(passed, "최종 원고 팩트체크 통과가 필요합니다.");
+      if (channel === "web")
+        check(a.status === "검토 대기", "승인 상태를 확인하세요.");
+      else {
+        check(x && !x.results.length, "X 초안을 확인하세요.");
+        if (
+          x.posts.some((p: string) =>
+            needsFact(p.replace(/https?:\/\/\S+/g, "")),
+          )
+        ) {
+          const [r] =
+            await t`select output,status from agent_runs where stage=14 and input->'context'->>'legacy'=${x.revision} order by created desc limit 1`;
+          check(
+            r?.status === "완료" && r.output?.pass,
+            "현재 X 문구의 팩트체크가 필요합니다. 실행 기록을 확인하세요.",
+          );
+        }
+      }
+      await t`insert into editorial_approvals(article_id,version,channel,actor,snapshot) values(${id},${v},${channel},${actor},${json(channel === "web" ? await snapshot(t, id) : xPosts(x.posts, id))}::text::jsonb)`;
+      if (channel === "web")
+        await t`update articles set status='승인' where id=${id}`;
+    } else if (op === "publish") {
+      check(
+        passed &&
+          (channel === "web"
+            ? a.status === "승인"
+            : a.status === "발행" && x && x.results.length < x.posts.length),
+        "웹 발행 및 승인 상태를 확인하세요.",
+      );
+      check(
+        (
+          await t`select 1 from editorial_approvals where article_id=${id} and version=${v} and channel=${channel} and revoked is null`
+        ).length,
+        "별도 승인이 필요합니다.",
+      );
+      const when = due ? new Date(due + ":00+09:00") : new Date();
+      const now = channel === "web" && !due;
+      await t`insert into publication_jobs(article_id,version,channel,due,status) values(${id},${v},${channel},${when},${now ? "발행" : "예약"})`;
+      if (now) await release(t, id, v);
+    } else if (op === "cancel") {
+      await revoke(t, id, channel);
+      if (channel === "web") await t`delete from published where id=${id}`;
+      if (channel === "web")
+        await t`update articles set status='검토 대기' where id=${id} and status in ('승인','발행')`;
+    } else if (op === "reject" || op === "revise" || op === "verify") {
+      await revoke(t, id);
+      await t`update articles set status=${op === "reject" ? "반려" : op === "revise" ? "수정 요청" : "검증 중"} where id=${id}`;
+      if (value)
+        await t`insert into editorial_feedback(article_id,version,body) values(${id},${v},${value})`;
+      if (op !== "reject")
+        await enqueue(
+          op === "revise" ? 6 : 8,
+          8,
+          { article: id, version: v, topic: a.topic_id, feedback: value },
+          t,
+        );
+    } else if (op === "xgen" || op === "xsave") {
+      check(
+        passed && !x?.results.length,
+        "검증 결과 및 기존 발행 기록을 확인하세요.",
+      );
+      await revoke(t, id, "x");
+      if (op === "xgen") await enqueue(9, 9, { article: id, version: v }, t);
+      else
+        await storePosts(
+          t,
+          id,
+          v,
+          value.split(/\n---\n/).map((p) => p.trim()),
+        );
+    } else throw Error("지원하지 않는 작업입니다.");
+  });
+}
+export async function storePosts(
+  t: Tx,
+  id: string,
+  v: number,
+  posts: string[],
+) {
+  xPosts(posts, id);
+  const [a] = await t`select * from articles where id=${id} for update`;
+  check(
+    a.version === v && ["검토 대기", "승인", "발행"].includes(a.status),
+    "원고가 변경되었습니다.",
+  );
+  for (const post of posts) await uniqueX(t, post, undefined, id);
+  await revoke(t, id, "x");
+  const changed =
+    await t`insert into channel_posts(article_id,channel,version,posts) values(${id},'x',${v},${json(posts)}::text::jsonb) on conflict(article_id,channel) do update set posts=excluded.posts,revision=gen_random_uuid() where channel_posts.results='[]' returning article_id,revision`;
+  check(changed.length, "이미 발행한 게시물이 있습니다.");
+  if (posts.some((p) => needsFact(p.replace(/https?:\/\/\S+/g, ""))))
+    await enqueue(
+      14,
+      14,
+      { legacy: changed[0].revision, topic: "x:" + changed[0].revision },
+      t,
+    );
+}
+// Ambiguous network failures require an explicit operator check before another send.
+export async function reconcile(jobId: string, remoteId: string) {
+  await sql.begin(async (t) => {
+    const [job] =
+      await t`select * from publication_jobs where id=${jobId} and status='확인 필요' for update`;
+    check(job, "확인할 발행 기록이 없습니다.");
+    if (job.channel === "web") {
+      const [live] =
+        await t`select id from published where id=${job.article_id}`;
+      await t`update publication_jobs set status=${live ? "발행" : "실패"},error=null where id=${jobId}`;
+      return;
+    }
+    const [x] =
+      await t`select * from channel_posts where article_id=${job.article_id} and channel='x' for update`;
+    const urls: string[] = x.results;
+    if (remoteId) {
+      check(
+        /^\d+$/.test(remoteId) && urls.length < x.posts.length,
+        "게시물 ID를 확인하세요.",
+      );
+      const url = "https://x.com/i/status/" + remoteId;
+      check(!urls.includes(url), "이미 저장된 게시물입니다.");
+      urls.push(url);
+      await t`update channel_posts set posted_at=now(),results=${json(urls)}::text::jsonb where article_id=${job.article_id} and channel='x'`;
+    }
+    await t`update publication_jobs set result=${json(urls)}::text::jsonb,status=${urls.length === x.posts.length ? "발행" : "실패"},error='운영자 확인' where id=${jobId}`;
+  });
+}
+
+// Metadata and text refreshes bypass the block editor. Apply the same release barrier.
+export async function invalidateReferences(t: Tx, sourceId: string) {
+  const affected =
+    await t`select a.id from articles a join article_citations c on c.article_id=a.id where c.source_id=${sourceId} and a.status<>'반려' order by a.id for update of a`;
+  for (const { id } of affected) {
+    await revoke(t, id);
+    await t`delete from channel_posts where article_id=${id}`;
+    await t`update articles set status='수정 요청',version=version+1,updated=now() where id=${id}`;
+    await t`insert into article_versions(article_id,version,data) select article_id,version+1,data from article_versions where article_id=${id} order by version desc limit 1`;
+    await t`insert into editorial_feedback(article_id,version,body) select id,version,'참고자료 변경 · 재검증 필요' from articles where id=${id}`;
+  }
+}
+
+export async function rerun(runId: string) {
+  await sql.begin(async (t) => {
+    const [r] =
+      await t`select r.*,j.until_stage from agent_runs r join pipeline_jobs j on j.id=r.job_id where r.id=${runId}`;
+    check(r && r.status !== "실행 중", "완료된 단계가 아닙니다.");
+    const c = r.input.context;
+    if (r.stage >= 3 && r.stage <= 8) {
+      const [a] = c.article
+        ? await t`select * from articles where id=${c.article} for update`
+        : c.topic
+          ? await t`select * from articles where topic_id=${c.topic} for update`
+          : [];
+      if (a) {
+        check(
+          !["승인", "발행", "반려"].includes(a.status),
+          "먼저 원고 화면에서 승인을 취소하거나 수정 요청하세요.",
+        );
+        c.article = a.id;
+        c.version = a.version;
+        if (r.stage === 8)
+          await t`update articles set status='검증 중' where id=${a.id}`;
+      }
+    }
+    await enqueue(r.stage, r.until_stage, c, t);
+  });
+}

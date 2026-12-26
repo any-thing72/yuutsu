@@ -1,0 +1,964 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { sql, json } from "../lib/db";
+import { acquire, collect, extract, remember } from "../lib/research";
+import { score, step, verify, reserve } from "../lib/pipeline";
+import { command, save, enqueue, reconcile, rerun } from "../lib/editor";
+import { dispatch, tick } from "../lib/dispatch";
+import { defaults } from "../lib/model";
+import { zipSync, strToU8 } from "fflate";
+delete process.env.SEARCH_ENDPOINT;
+assert.match(process.env.DATABASE_URL!, /55432\/test_\d+$/);
+after(async () => {
+  await sql.end();
+});
+const testRecords = [1, 2].map((i) => ({
+  title: "TEST " + i,
+  doi: "10.0000/test" + i,
+  pmid: String(i),
+  pmcid: "PMC" + i,
+  isOpenAccess: "Y",
+  license: "cc by",
+}));
+const xml =
+  '<article><license xlink:href="https://creativecommons.org/licenses/by/4.0/"/><body><sec><title>Results</title><p>Evidence fixture</p></sec></body></article>';
+let remoteX = "123";
+let ai: unknown,
+  x = 403,
+  ok = true;
+global.fetch = async (url, init) => {
+  const u = String(url);
+  if (u.includes("eutils"))
+    return ok
+      ? Response.json({ esearchresult: { idlist: ["1", "2"] } })
+      : new Response("", { status: 503 });
+  if (u.includes("oa.fcgi"))
+    return new Response(
+      '<OA><records><record id="' +
+        new URL(u).searchParams.get("id") +
+        '" license="CC BY" retracted="no"/></records></OA>',
+    );
+  if (u.includes("fullTextXML")) return new Response(xml);
+  if (u.includes("ebi.ac.uk"))
+    return Response.json({ resultList: { result: testRecords } });
+  if (u.includes("api.x.com"))
+    return Response.json({ data: { id: remoteX } }, { status: x });
+  if (u.includes("openai.com"))
+    return Response.json({
+      object: "response",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [
+            { type: "output_text", text: ai === null ? "bad" : json(ai) },
+          ],
+        },
+      ],
+      usage: { input_tokens: 50, output_tokens: 20 },
+    });
+  throw Error("Unexpected network");
+};
+const ratings = {
+  ratings: [1, 1, 1, 1, 1],
+  fatal: false,
+  duplicate: false,
+  reason: "test",
+};
+async function advance(output?: unknown) {
+  ai = output;
+  assert.ok(await step());
+  const [job] =
+    await sql`select * from pipeline_jobs order by created desc limit 1`;
+  assert.notEqual(job.status, "실패", job.error);
+  return job.context;
+}
+test("collection failure", async () => {
+  ok = false;
+  await assert.rejects(collect("test", 2), /503/);
+  ok = true;
+});
+test("identifier deduplication, inaccessible full text", async () => {
+  const id = await remember({ title: "restricted", doi: "10.0/TEST" });
+  assert.equal(await remember({ title: "restricted", doi: "10.0/test" }), id);
+  assert.equal((await acquire(id))?.access, "원문 접근 불가");
+});
+test("EPUB and XML", async () => {
+  assert.match(
+    (
+      await extract(
+        zipSync({ "1.xhtml": strToU8("<body><p>Hello</p></body>") }),
+        "epub",
+      )
+    )[0].text,
+    /Hello/,
+  );
+  assert.equal((await extract(strToU8(xml), "xml"))[0].heading, "Results");
+});
+test("evidence gate", () => {
+  assert.equal(
+    score({ ...ratings, ratings: [1, 0.5, 1, 1, 1] }, defaults).accepted,
+    false,
+  );
+  assert.equal(score({ ...ratings, fatal: true }, defaults).accepted, false);
+});
+test("RLS denies editorial reads", async () => {
+  await assert.rejects(
+    sql.begin(async (t) => {
+      await t`set local role anon`;
+      await t`select * from articles`;
+    }),
+    /permission denied/,
+  );
+});
+test("research to reviewed release and independent X approval", async () => {
+  await sql`update settings set data='{"enabled":true}'`;
+  await enqueue(0, 8, {});
+  const { ids } = await advance();
+  await advance();
+  await advance({
+    ids,
+    question: "Test?",
+    search: "test",
+    value: "test",
+    knowledge: "test",
+    difference: "test",
+  });
+  await advance(ratings);
+  await advance({ analysis: "test", limitations: "test", sufficient: true });
+  const article = {
+    title: "Test",
+    category: "심리학",
+    blocks: [{ type: "문단" as const, text: "Test." }],
+    refs: ids.map((id: string) => ({ id, location: "Results" })),
+  };
+  await advance(article);
+  await advance({ review: "test", article });
+  const { article: id, version: v } = await advance({
+    reason: "test",
+    visual: null,
+  });
+  const fact = {
+    pass: true,
+    sensitive: false,
+    help: false,
+    readability: "test",
+    reason: "test",
+    claims: [
+      {
+        sentence: "Test.",
+        id: ids[0],
+        location: "Results",
+        quote: "Evidence fixture",
+        supported: true,
+      },
+    ],
+    issues: [],
+  };
+  assert.equal(verify(fact, [], article).pass, false);
+  await assert.rejects(command(id, v, "approve", "tester"));
+  await advance(fact);
+  const args = { id, version: String(v) };
+  await run({ ...args, op: "naverAI" });
+  await advance({ preview: "Te", description: "테스트" });
+  const [n] = await sql`select * from channel_posts where channel='naver'`;
+  assert.deepEqual(n.posts.blocks, article.blocks);
+  const fields = { ...args, revision: n.revision };
+  await assert.rejects(
+    run({
+      ...fields,
+      op: "naverSave",
+      preview: "not in text",
+      description: "test",
+    }),
+  );
+  const record = {
+    ...fields,
+    op: "naverRecord",
+    url: "https://contents.premium.naver.com/test/channel/contents/12345",
+    posted: "2025-01-01T09:00",
+    confirmed: "on",
+  };
+  await assert.rejects(run(record));
+  await run({ ...fields, op: "naverApprove" });
+  await assert.rejects(run({ ...record, url: "https://example.com" }));
+  await assert.rejects(run({ ...record, confirmed: "" }));
+  await run({ ...fields, op: "naverPlan", failure: "test" });
+  assert.equal((await sql`select * from confirmed_naver`).length, 0);
+  await run(record);
+  await assert.rejects(run(record));
+  assert.equal((await sql`select * from confirmed_naver`).length, 1);
+  assert.equal((await sql`select * from published`).length, 0);
+  await command(id, v, "approve", "tester");
+  await command(id, v, "publish", "tester");
+  await assert.rejects(command(id, v, "publish", "tester"));
+  assert.equal(
+    (
+      await sql.begin(async (t) => {
+        await t`set local role anon`;
+        return await t`select * from published`;
+      })
+    ).length,
+    1,
+  );
+  await command(id, v, "xgen", "tester");
+  await advance({
+    posts: ["Test. " + process.env.SITE_URL + "/article/" + id],
+  });
+  await assert.rejects(command(id, v, "publish", "tester", "", "", "x"));
+  await command(id, v, "approve", "tester", "", "", "x");
+  await command(id, v, "publish", "tester", "", "", "x");
+  await dispatch();
+  assert.match(
+    (await sql`select error from publication_jobs where channel='x'`)[0].error,
+    /403/,
+  );
+  x = 503;
+  await command(id, v, "publish", "tester", "", "", "x");
+  await dispatch();
+  const [ambiguous] =
+    await sql`select id from publication_jobs where status='확인 필요'`;
+  await assert.rejects(command(id, v, "publish", "tester", "", "", "x"));
+  await reconcile(ambiguous.id, "");
+  x = 201;
+  await command(id, v, "publish", "tester", "", "", "x");
+  await dispatch();
+  await assert.rejects(command(id, v, "publish", "tester", "", "", "x"));
+  await sql.begin(async (t) => {
+    await save(t, { ...article, title: "Revised" }, id, v);
+  });
+  assert.equal((await sql`select * from published`).length, 0);
+  assert.equal(
+    (await sql`select * from editorial_approvals where revoked is null`).length,
+    0,
+  );
+  await assert.rejects(command(id, v, "approve", "tester"));
+  assert.equal((await sql`select * from confirmed_naver`).length, 0);
+  await command(id, v + 1, "verify", "tester");
+  await advance({ ...fact, claims: [] });
+  await assert.rejects(command(id, v + 1, "approve", "tester"));
+});
+test("resubmission, scheduled publication and source changes", async () => {
+  const [r] =
+    await sql`select * from agent_runs where stage=8 order by created desc limit 1`;
+  const { article: id, version: v } = r.input.context;
+  const [source] =
+    await sql`select source_id from article_citations where article_id=${id} and position=0`;
+  await rerun(r.id);
+  await advance({
+    pass: true,
+    sensitive: false,
+    help: false,
+    readability: "test",
+    reason: "test",
+    claims: [
+      {
+        id: source.source_id,
+        quote: "Evidence fixture",
+        sentence: "Test.",
+        supported: true,
+        location: "Results",
+      },
+    ],
+    issues: [],
+  });
+  await command(id, v, "approve", "tester");
+  await command(id, v, "publish", "tester", "", "2020-01-01T00:00");
+  assert.equal((await sql`select * from published`).length, 0);
+  await dispatch();
+  assert.equal((await sql`select * from published`).length, 1);
+  await remember({ ...testRecords[0], authorString: "Changed" });
+  assert.equal((await sql`select * from published`).length, 0);
+  assert.equal(
+    (await sql`select * from editorial_approvals where revoked is null`).length,
+    0,
+  );
+});
+test("budget refuses paid work", async () => {
+  const [r] = await sql`select id from agent_runs limit 1`;
+  await assert.rejects(reserve(r.id, 1, 0), /비용/);
+});
+test("invalid AI output persisted", async () => {
+  ai = null;
+  await enqueue(2, 3, {});
+  await step();
+  assert.match(
+    (await sql`select error from agent_runs order by created desc limit 1`)[0]
+      .error,
+    /JSON/,
+  );
+  await sql`update settings set data='{}'`;
+  await tick();
+});
+
+import { manage, merge } from "../lib/manage";
+import { catalog, note } from "../lib/members";
+import {
+  beginOrder,
+  complete,
+  settle,
+  mockReceipt,
+  refund,
+  renewDue,
+  webhook,
+} from "../lib/payments";
+const uid = crypto.randomUUID(),
+  other = crypto.randomUUID();
+const paid = crypto.randomUUID(),
+  free = crypto.randomUUID(),
+  product = crypto.randomUUID();
+const aId = crypto.randomUUID(),
+  bId = crypto.randomUUID(),
+  feature = crypto.randomUUID();
+const run = (data: Record<string, string | string[]>) => {
+  const f = new FormData();
+  for (const [key, value] of Object.entries(data))
+    for (const s of [value].flat()) f.append(key, s);
+  return manage("tester", f);
+};
+async function allowed(user: string | null) {
+  const rows = await catalog(user);
+  return rows.find((r) => r.id === paid)?.data.blocks.length === 2;
+}
+test("paid projection, anonymous RLS and expert review guard", async () => {
+  process.env.PAYMENT_MODE = "mock";
+  await sql`insert into profiles(id,email) values(${uid},'one@example.org'),(${other},'two@example.org')`;
+  for (const id of [paid, free]) {
+    const title = id === paid ? "검증용 심화 기사" : "검증용 무료 기사";
+    await sql`insert into articles(id,title,category,status) values(${id},${title},'심리학','발행')`;
+    const data = {
+      id,
+      title,
+      category: "심리학",
+      refs: [],
+      blocks: [
+        { type: "문단", text: "공개 소개" },
+        {
+          type: "문단",
+          text: id === paid ? "secret-content-4829" : "읽기 테스트",
+        },
+      ],
+    };
+    if (id === paid) {
+      await sql`insert into content_access_policies values(${id},true,1,'전문가 검토')`;
+      await assert.rejects(
+        sql`insert into published(id,data) values(${id},${json(data)}::text::jsonb)`,
+        /전문가/,
+      );
+      await sql`insert into expert_reviews(article,version,reviewer,details) values(${id},1,'test fixture','mock')`;
+    }
+    await sql`insert into published(id,data) values(${id},${json(data)}::text::jsonb)`;
+  }
+  for (const role of ["anon", "authenticated"]) {
+    const rows = await sql.begin(async (t) => {
+      await t.unsafe("set local role " + role);
+      return await t`select id from published`;
+    });
+    assert.deepEqual(
+      rows.map((r) => r.id),
+      [free],
+    );
+    for (const table of [
+      "studio_reports",
+      "audience_daily",
+      "confirmed_naver",
+      "naver_packages",
+      "x_settings",
+      "x_events",
+      "x_posts",
+      "exportable_naver",
+      "naver_images",
+      "channel_posts",
+      "bookmarks",
+      "reading_history",
+      "orders",
+      "subscriptions",
+      "profiles",
+      "payments",
+      "article_versions",
+      "concepts",
+      "editorial_collections",
+    ])
+      await assert.rejects(
+        sql.begin(async (t) => {
+          await t.unsafe("set local role " + role);
+          await t.unsafe("select * from " + table);
+        }),
+        /permission denied/,
+      );
+  }
+  assert.equal(await allowed(null), false);
+  assert.equal(await allowed(uid), false);
+  await note(uid, free, "save");
+  await note(uid, free, "read", 1);
+  await assert.rejects(note(uid, paid, "read"));
+  assert.equal(
+    (await sql`select * from reading_history where user_id=${other}`).length,
+    0,
+  );
+});
+test("concept reuse, aliases, merge and curated order", async () => {
+  const base = {
+    name: "표본",
+    english: "Sample",
+    refs: "test",
+    field: "방법론",
+    definition: "test",
+    article: [paid, free],
+    aliases: "표집 대상",
+  };
+  await run({ ...base, id: aId, op: "concept" });
+  assert.equal((await sql`select * from concepts where approved`).length, 0);
+  await assert.rejects(
+    run({ ...base, id: bId, name: "중복", english: "sample", op: "concept" }),
+  );
+  await run({
+    ...base,
+    id: bId,
+    name: "모집단",
+    english: "Population",
+    aliases: "",
+    op: "concept",
+  });
+  await sql.begin((t) => merge(t, bId, aId));
+  assert.equal(
+    (await sql`select * from article_concepts where concept=${aId}`).length,
+    2,
+  );
+  await run({ ...base, id: aId, op: "conceptApprove" });
+  const issue = {
+    id: feature,
+    title: "테스트 특집",
+    kind: "주간",
+    paid: "on",
+    notes: "test",
+    reviewed: "on",
+    ["rank-" + free]: "2",
+    ["rank-" + paid]: "1",
+    concept: aId,
+  };
+  await run({ ...issue, op: "collection" });
+  assert.equal(
+    (await sql`select * from editorial_collections where approved`).length,
+    0,
+  );
+  await run({ ...issue, op: "collectionApprove" });
+  assert.deepEqual(
+    (await sql`select article from collection_articles order by position`).map(
+      (r) => r.article,
+    ),
+    [paid, free],
+  );
+});
+test("PG disabled even with live environment, reports retain missing values", async () => {
+  process.env.PAYMENT_MODE = "live";
+  assert.equal(billingMode(), "off");
+  await assert.rejects(sql`update site_options set sales=true`);
+  await assert.rejects(run({ op: "product" }));
+  await assert.rejects(beginOrder(uid, product));
+  await run({
+    op: "report",
+    period: "2026-09",
+    target: paid,
+    units: "0",
+    settlement: "1000",
+  });
+  await run({ op: "report", period: "2026-09", target: paid, units: "4" });
+  const rows = await sql`select * from studio_reports`;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].units, 4);
+  assert.equal(rows[0].settlement, null);
+});
+test("concept, weekly and monthly planning stay private with review jobs and monthly limit", async () => {
+  await sql`update settings set data='{"enabled":true}'`;
+  const [a] = await sql`select * from articles where title='Revised'`;
+  await enqueue(10, 10, { article: a.id, kind: "개념" });
+  await advance({
+    name: "표본",
+    english: "Sample",
+    definition: "test",
+    field: "test",
+    refs: "test",
+    gaps: "test",
+    relation: "test",
+    ids: [],
+    aliases: [],
+  });
+  const refs = (await sql`select id from sources where pmid is not null`).map(
+    (s) => ({ id: s.id, location: "Results" }),
+  );
+  const chapter = {
+    title: "특집 초안",
+    category: "심리학",
+    blocks: [{ type: "문단", text: "test" }],
+    refs,
+  };
+  for (const kind of ["주간", "월간"]) {
+    await enqueue(11, 11, { kind, subject: "테스트" });
+    ai = {
+      title: kind,
+      comparison: "test",
+      next: "test",
+      intro: "test",
+      ids: [free],
+      concept_ids: [],
+      chapters: [chapter, { ...chapter, title: "새 질문" }],
+    };
+    await step();
+    const [r] =
+      await sql`select * from agent_runs order by created desc limit 1`;
+    assert.equal(r.status, "완료", r.error);
+    assert.equal(
+      (await sql`select * from pipeline_jobs where stage=6 and status='대기'`)
+        .length,
+      2,
+    );
+    await sql`update pipeline_jobs set status='테스트 종료' where stage=6`;
+  }
+  assert.equal((await sql`select * from collection_proposals`).length, 3);
+  assert.equal((await sql`select * from published`).length, 2);
+  await sql`update site_options set monthly=0`;
+  await assert.rejects(
+    reserve((await sql`select id from agent_runs limit 1`)[0].id, 0.1, 1),
+    /월간/,
+  );
+  await sql`update settings set data='{}'`;
+});
+
+import { billingMode } from "../lib/members";
+import { renderEdition } from "../lib/edition";
+test("Naver HTML escapes text and chart matches supplied data", () => {
+  const data = renderEdition({
+    title: "A",
+    category: "test",
+    description: "test",
+    paid: true,
+    preview: "",
+    id: paid,
+    refs: [],
+    blocks: [
+      { type: "문단", text: "<script>bad" },
+      { type: "차트", text: "A|23", source: "표 1" },
+    ],
+  });
+  assert.ok(!data.html.includes("<script>"));
+  assert.match(data.html, />23</);
+});
+test("paid Naver exports are independent, X manual results require approval", async () => {
+  for (const id of [paid, free]) {
+    await sql`insert into fact_checks(article_id,version,result) values(${id},1,'{"pass":true}')`;
+    await sql`insert into article_blocks select id,ordinality,block from published cross join lateral jsonb_array_elements(data->'blocks') with ordinality as x(block,ordinality) where id=${id}`;
+  }
+  await run({ id: paid, version: "1", op: "naverPrepare" });
+  const [n] =
+    await sql`select * from channel_posts where article_id=${paid} and channel='naver'`;
+  assert.equal(n.posts.paid, true);
+  assert.equal(n.posts.preview, "공개 소개");
+  await run({
+    id: paid,
+    version: "1",
+    op: "naverApprove",
+    revision: n.revision,
+  });
+  assert.equal(await allowed(uid), false);
+  assert.equal((await catalog(uid)).find((r) => r.id === paid)?.linked, false);
+  const manual = {
+    op: "xrecord",
+    id: free,
+    version: "1",
+    urls: "https://x.com/test/status/12345",
+    posted: "2025-01-01T10:00",
+    confirmed: "on",
+  };
+  await assert.rejects(run(manual));
+  await command(
+    free,
+    1,
+    "xsave",
+    "tester",
+    "Free " + process.env.SITE_URL + "/article/" + free,
+  );
+  await command(free, 1, "approve", "tester", "", "", "x");
+  await run(manual);
+  await assert.rejects(run(manual));
+});
+import { archive, packageFor, pendingPackages } from "../lib/package";
+import { unzipSync, strFromU8 } from "fflate";
+import sharp from "sharp";
+import { writeFile } from "node:fs/promises";
+test("approved Korean packages preserve text, split visuals, cache, batch, refresh and forbid stale files", async () => {
+  const [ref] = await sql`select id from sources limit 1`;
+  const body = "원문 그대로 12.50%와 25.00%를 비교합니다.";
+  const table = [
+    "항목|첫 집단|다음 집단",
+    ...Array.from(
+      { length: 19 },
+      (_, i) => "측정 항목 " + i + "|긴 한글 설명과 단위 12.50%|25.00%",
+    ),
+  ].join("\n");
+  const article = {
+    title: "발행 패키지 한글 검증",
+    cover: "/print-1.webp",
+    category: "심리학",
+    refs: [{ id: ref.id, location: "표 1과 결과 문단" }],
+    blocks: [
+      { type: "소제목", text: "측정 기준" },
+      { type: "문단", text: body },
+      {
+        type: "차트",
+        text: "첫 집단 (%)|12.50\n다음 집단 (%)|25.00",
+        source: "출처 · 검증 자료 표 1",
+      },
+      { type: "그림 설명", text: "두 집단의 차이" },
+      { type: "표", text: table, source: "검증 자료 표 2" },
+      { type: "이미지", text: "/print-1.webp" },
+      { type: "과정도", text: "관찰\n측정\n분석" },
+      { type: "인터랙티브", text: "결과|25.00%|추가 정보" },
+    ],
+  };
+  const { article: id } = await sql.begin((t) => save(t, article));
+  async function approve(version: string) {
+    await sql`update articles set status='검토 대기' where id=${id}`;
+    await sql`insert into fact_checks(article_id,version,result) values(${id},${Number(version)},'{"pass":true}')`;
+    await run({ id, version, op: "naverPrepare" });
+    const [n] =
+      await sql`select revision from channel_posts where article_id=${id} and channel='naver'`;
+    await run({ id, version, op: "naverApprove", revision: n.revision });
+    return n.revision;
+  }
+  const revision = await approve("1");
+  const [before] = await sql`select count(*) n from agent_runs`;
+  const [m, m2] = await Promise.all([packageFor(id), packageFor(id)]);
+  assert.ok(m);
+  assert.deepEqual(m, m2);
+  const files = unzipSync((await archive([{ id }]))!);
+  assert.equal(
+    strFromU8(files["본문.txt"]),
+    "측정 기준\n\n" + body + "\n\n두 집단의 차이",
+  );
+  assert.match(strFromU8(files["참고문헌.txt"]), /표 1과 결과 문단/);
+  assert.ok(!files["미리보기.txt"]);
+  assert.ok(files["대표이미지.png"]);
+  assert.match(strFromU8(files["발행안내.txt"]), /추가 정보/);
+  assert.ok(m.images.filter((i) => i.index === 4).length >= 4);
+  assert.deepEqual(
+    m.images.slice(1).map((i) => i.name),
+    m.images
+      .slice(1)
+      .map((_, j) => "본문이미지/" + String(j + 1).padStart(2, "0") + ".png"),
+  );
+  for (const i of m.images) {
+    const png = files[i.name];
+    assert.equal((await sharp(png).metadata()).format, "png");
+    if (i.index === 2 || i.index === 4) {
+      assert.equal((await sharp(png).metadata()).width, 1080);
+      if (i.page === 0)
+        await writeFile(
+          ".local/check-" + i.index + ".png",
+          await sharp(png).resize(360).png().toBuffer(),
+        );
+    }
+  }
+  const { data, info } = await sharp(files["본문이미지/01.png"])
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const lengths = new Set<number>();
+  for (let y = 0; y < info.height; y++) {
+    let count = 0;
+    for (let x = 0; x < info.width; x++) {
+      const off = (y * info.width + x) * info.channels;
+      if (data[off] === 35 && data[off + 1] === 99 && data[off + 2] === 72)
+        count++;
+    }
+    if (count) lengths.add(count);
+  }
+  assert.ok(lengths.has(492) && lengths.has(984));
+  const [images] = await sql`select count(*) n from naver_images`;
+  assert.equal(Number(images.n), m.images.length - 1);
+  await pendingPackages();
+  const batch = unzipSync((await archive([{ id }, { id: paid }], true))!);
+  assert.equal(strFromU8(batch[paid + "-v1/미리보기.txt"]), "공개 소개");
+  assert.equal(strFromU8(batch[id + "-v1/제목.txt"]), article.title);
+  await sql.begin((t) => save(t, { ...article, title: "수정본" }, id, 1));
+  assert.equal(await packageFor(id), null);
+  await approve("2");
+  assert.equal(await packageFor(id, revision), null);
+  const next = await packageFor(id);
+  assert.equal(next?.version, 2);
+  assert.equal(next?.texts["제목.txt"], "수정본");
+  assert.deepEqual(next?.images, m.images);
+  assert.equal((await sql`select count(*) n from naver_images`)[0].n, images.n);
+  assert.equal((await sql`select count(*) n from agent_runs`)[0].n, before.n);
+});
+import { autoBrief, editX, xPlan } from "../lib/x";
+import { dispatchNote } from "../lib/dispatch";
+const doX = (op: string, fields: Record<string, string> = {}) => {
+  const f = new FormData();
+  f.set("op", op);
+  for (const [key, value] of Object.entries(fields)) f.set(key, value);
+  return editX("editor", f);
+};
+const checked = { original: "yes", safe: "yes", verified: "yes" };
+const noteBody =
+  "약속이 취소됐다는 연락에 안도하고, 준비해 둔 이야기가 떠올라 조금 아쉽다.";
+test("X independent safety, duplication, ratio, approval, ambiguous delivery and metrics", async () => {
+  const [cfg] = await sql`select * from x_settings`;
+  assert.deepEqual(
+    [cfg.empathy, cfg.question, cfg.knowledge, cfg.automatic],
+    [50, 30, 20, false],
+  );
+  await assert.rejects(
+    doX("config", {
+      empathy: "60",
+      question: "30",
+      knowledge: "20",
+      hours: "6",
+    }),
+  );
+  const args = { kind: "공감형", body: noteBody };
+  for (const body of [
+    "외로움은 우울증의 증거다",
+    "나는 영원히 쓸모없다",
+    "연구에 따르면 13%다.",
+    "https://example.org 같이 읽어요.",
+    "하루가 빨리 끝났으면 좋겠는데 내일이 특별히 기다려지는 것도 아닌 날이 있다.",
+  ])
+    await assert.rejects(doX("save", { ...args, body }));
+  const [before] = await sql`select count(*) n from pipeline_jobs`;
+  const id = await doX("save", args);
+  assert.equal(
+    (await sql`select count(*) n from pipeline_jobs`)[0].n,
+    before.n,
+  );
+  await assert.rejects(doX("save", { ...args, body: noteBody + " 정말." }));
+  const ref = { id, revision: "1" };
+  const schedule = { ...ref, due: "2020-03-01T09:00" };
+  await assert.rejects(doX("schedule", schedule));
+  await assert.rejects(doX("approve", ref));
+  await doX("approve", { ...ref, ...checked });
+  await assert.rejects(doX("save", { ...args, ...ref }));
+  await doX("schedule", schedule);
+  x = 503;
+  await dispatchNote();
+  assert.equal(
+    (await sql`select state from x_posts where id=${id}`)[0].state,
+    "확인 필요",
+  );
+  await assert.rejects(doX("schedule", schedule));
+  await doX("notPosted", { ...ref, confirmed: "on" });
+  await doX("approve", { ...ref, ...checked, revision: "2" });
+  await doX("schedule", { ...schedule, revision: "2" });
+  x = 403;
+  await dispatchNote();
+  assert.equal(
+    (await sql`select state from x_posts where id=${id}`)[0].state,
+    "실패",
+  );
+  await doX("schedule", { ...schedule, revision: "2" });
+  x = 201;
+  remoteX = "777";
+  await dispatchNote();
+  assert.equal(await dispatchNote(), false);
+  await doX("metrics", { id, revision: "2", likes: "0", views: "105" });
+  const [row] = await sql`select * from x_posts where id=${id}`;
+  assert.equal(row.link, null);
+  assert.equal(row.metrics.likes, 0);
+  assert.equal(row.metrics.clicks, null);
+  assert.equal(row.url, "https://x.com/i/status/777");
+  await assert.rejects(doX("schedule", { ...schedule, revision: "2" }));
+});
+test("X one low-cost candidate call, filtering, source-free editing, no automatic posting", async () => {
+  await sql`update site_options set monthly=30`;
+  await sql`update settings set data='{"enabled":true}'`;
+  const config = { empathy: "0", question: "100", knowledge: "0", hours: "12" };
+  await doX("config", { ...config, automatic: "on" });
+  assert.equal((await sql.begin(xPlan)).next, "질문형");
+  await autoBrief();
+  await autoBrief();
+  assert.equal(
+    (await sql`select * from pipeline_jobs where stage=13`).length,
+    1,
+  );
+  await advance({
+    choices: [
+      "계획을 짤 때와 그날 아침에 하고 싶은 일이 왜 다를까?",
+      "알림은 꺼 두고도 왜 자꾸 새 메시지를 확인할까?",
+      noteBody,
+      "나는 어제 슬펐을까?",
+      "절망은 영원히 계속될까?",
+    ].map((text) => ({
+      text,
+      safe: true,
+      novel: true,
+      claim: false,
+      reason: "일상 관찰",
+      link: "web",
+    })),
+  });
+  const [r] = await sql`select * from agent_runs where stage=13`;
+  assert.equal(r.output.choices.length, 2);
+  assert.equal(r.output.choices[0].link, "none");
+  const id = await doX("save", {
+    kind: "질문형",
+    candidate: r.id,
+    choice: "1",
+    body: r.output.choices[1].text,
+  });
+  assert.equal(
+    (await sql`select state from x_posts where id=${id}`)[0].state,
+    "검토 대기",
+  );
+  await doX("config", {
+    empathy: "50",
+    question: "30",
+    knowledge: "20",
+    hours: "24",
+  });
+});
+test("X knowledge requires post-level verification, stale linked approval is revoked", async () => {
+  const [doc] =
+    await sql`select source_id from source_documents where sections::text like '%Evidence fixture%' limit 1`;
+  await sql`insert into article_citations(article_id,position,source_id,location) values(${free},1,${doc.source_id},'Results')`;
+  const args = {
+    kind: "전문지식형",
+    body: "서로 다른 측정 기준을 비교한 연구입니다.",
+    source: free,
+    link: "web",
+  };
+  await assert.rejects(doX("save", { ...args, source: paid }));
+  const id = await doX("save", args);
+  const ref = { id, revision: "1", ...checked };
+  await assert.rejects(doX("approve", ref));
+  const report = {
+    pass: true,
+    reason: "ok",
+    readability: "ok",
+    help: false,
+    sensitive: false,
+    issues: [],
+    claims: [
+      {
+        sentence: args.body,
+        id: doc.source_id,
+        quote: "Evidence fixture",
+        location: "Results",
+        supported: true,
+      },
+    ],
+  };
+  await advance({ ...report, claims: [] });
+  await assert.rejects(doX("approve", ref));
+  await doX("save", { ...args, id, revision: "1" });
+  await advance(report);
+  await doX("approve", { ...ref, revision: "2" });
+  await doX("schedule", { id, revision: "2", due: "2035-01-01T12:00" });
+  await sql
+    .begin(async (t) => {
+      await t`delete from published where id=${free}`;
+      const [post] = await t`select * from x_posts where id=${id}`;
+      assert.equal(post.state, "재검토");
+      assert.equal(post.approval, null);
+      assert.equal(post.due, null);
+      throw Error("fixture rollback");
+    })
+    .catch((e) => {
+      if (e.message !== "fixture rollback") throw e;
+    });
+});
+test("X rejects unsupported numbers even if the model passes them, and records a confirmed manual URL once", async () => {
+  const [r] =
+    await sql`select source_id from article_citations where article_id=${free} limit 1`;
+  const body = "응답자의 87%가 선택했다고 보고한 연구다.";
+  const id = await doX("save", { kind: "전문지식형", body, source: free });
+  await advance({
+    pass: true,
+    reason: "test",
+    readability: "ok",
+    sensitive: false,
+    help: false,
+    issues: [],
+    claims: [
+      {
+        sentence: body,
+        id: r.source_id,
+        quote: "Evidence fixture",
+        location: "Results",
+        supported: true,
+      },
+    ],
+  });
+  const [post] = await sql`select evidence from x_posts where id=${id}`;
+  assert.equal(post.evidence.pass, false);
+  assert.match(post.evidence.reason, /수치/);
+  await assert.rejects(doX("approve", { id, revision: "1", ...checked }));
+  await doX("reject", { id, revision: "1" });
+  const manual = await doX("save", {
+    kind: "공감형",
+    body: "새벽 3시에 잠깐 눈을 떴다가, 답장하지 못한 메시지가 생각났다.",
+  });
+  const f = {
+    id: manual,
+    revision: "1",
+    confirmed: "yes",
+    url: "https://x.com/example/status/123456789",
+    posted: "2020-03-01T12:00",
+  };
+  await assert.rejects(doX("record", f));
+  await doX("approve", { ...f, ...checked });
+  await doX("record", f);
+  await assert.rejects(doX("record", f));
+  assert.equal(
+    (await sql`select url from x_posts where id=${manual}`)[0].url,
+    f.url,
+  );
+});
+test("article-based X drafts with research still require a fresh check after edits", async () => {
+  const [src] =
+    await sql`select source_id from source_documents where sections::text like '%Evidence fixture%' limit 1`;
+  const { article: id } = await sql.begin((t) =>
+    save(t, {
+      title: "X 검증 원고",
+      category: "심리학",
+      blocks: [{ type: "문단", text: "연구 대상은 누구일까?" }],
+      refs: [{ id: src.source_id, location: "Results" }],
+    }),
+  );
+  await sql`update articles set status='검토 대기' where id=${id}`;
+  await sql`insert into fact_checks(article_id,version,result) values(${id},1,'{"pass":true}')`;
+  const post = "연구 대상은 누구일까?";
+  const url = " " + process.env.SITE_URL + "/article/" + id;
+  await command(id, 1, "xsave", "editor", post + url);
+  await assert.rejects(
+    command(id, 1, "approve", "editor", "", "", "x"),
+    /팩트체크/,
+  );
+  await advance({
+    pass: true,
+    reason: "test",
+    readability: "good",
+    sensitive: false,
+    help: false,
+    issues: [],
+    claims: [
+      {
+        sentence: post,
+        id: src.source_id,
+        location: "Results",
+        quote: "Evidence fixture",
+        supported: true,
+      },
+    ],
+  });
+  await command(id, 1, "approve", "editor", "", "", "x");
+  await command(
+    id,
+    1,
+    "xsave",
+    "editor",
+    "이번 연구는 누구를 조사했을까?" + url,
+  );
+  await assert.rejects(
+    command(id, 1, "approve", "editor", "", "", "x"),
+    /팩트체크/,
+  );
+});

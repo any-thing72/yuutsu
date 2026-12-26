@@ -1,0 +1,267 @@
+import * as cheerio from "cheerio";
+import { unzipSync } from "fflate";
+import { extractText } from "unpdf";
+import { createHash } from "node:crypto";
+import { sql, json } from "./db";
+import { storage } from "./auth";
+import { check, invalidateReferences } from "./editor";
+const europe = "https://www.ebi.ac.uk/europepmc/webservices/rest/";
+const ncbi = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/";
+async function get(url: string, xml = false) {
+  const host = new URL(url).hostname;
+  let r: Response;
+  try {
+    r = await fetch(url, { signal: AbortSignal.timeout(25000) });
+  } catch {
+    throw Error(host + " 연결 실패");
+  }
+  if (!r.ok) throw Error(host + " HTTP " + r.status);
+  return xml ? r.text() : r.json();
+}
+export async function collect(query: string, limit: number) {
+  const term = encodeURIComponent(query);
+  const pm = await get(
+    ncbi +
+      "esearch.fcgi?db=pubmed&retmode=json&retmax=" +
+      limit +
+      "&term=" +
+      term +
+      "&sort=relevance",
+  );
+  const ids: string[] = pm.esearchresult.idlist;
+  const search = async (q: string) => {
+    const r = await get(
+      europe +
+        "search?format=json&resultType=core&pageSize=" +
+        limit +
+        "&query=" +
+        encodeURIComponent(q),
+    );
+    return r.resultList.result as Record<string, any>[];
+  };
+  const recent = await search("(" + query + ") AND OPEN_ACCESS:Y sort_date:y");
+  const ranked = ids.length
+    ? await search(
+        "SRC:MED AND (" + ids.map((i) => "EXT_ID:" + i).join(" OR ") + ")",
+      )
+    : [];
+  const records = [
+    ...new Map(
+      ranked
+        .flatMap((p, i) => [p, recent[i]])
+        .concat(recent)
+        .filter((p) => p?.title && (p.pmid || p.pmcid || p.doi))
+        .map((p) => [p.pmid || p.pmcid || p.doi, p]),
+    ).values(),
+  ].slice(0, limit);
+  check(records.length, "검색 결과가 없습니다. 영문 검색식을 확인하세요.");
+  const saved = [];
+  for (const p of records) saved.push(await remember(p));
+  return [...new Set(saved)];
+}
+export async function remember(p: Record<string, any>) {
+  const doi = p.doi?.toLowerCase().trim() || null,
+    pmid = p.pmid || null,
+    pmcid = p.pmcid || null;
+  check(doi || pmid || pmcid, "식별자가 없습니다.");
+  const flags = JSON.stringify([
+    p.pubTypeList,
+    p.commentCorrectionList,
+    p.title,
+  ]);
+  const meta = {
+    authors: p.authorString,
+    journal: p.journalInfo?.journal?.title,
+    date: p.firstPublicationDate,
+    abstract: cheerio.load(p.abstractText || "").text(),
+    type: p.pubTypeList,
+    license: p.license,
+    open: p.isOpenAccess === "Y",
+    url: p.fullTextUrlList,
+    flagged: /retract|erratum|correction|concern/i.test(flags),
+    notices: p.commentCorrectionList,
+  };
+  return sql.begin(async (t) => {
+    await t`select pg_advisory_xact_lock(2034)`;
+    const [old] =
+      await t`select *,metadata->>'authors' authors from sources where doi=${doi} or pmid=${pmid} or pmcid=${pmcid}`;
+    if (old) {
+      if (
+        old.title !== p.title ||
+        old.authors !== (meta.authors ?? null) ||
+        old.metadata.flagged !== meta.flagged ||
+        old.metadata.license !== meta.license ||
+        (!old.doi && doi) ||
+        (!old.pmid && pmid)
+      )
+        await invalidateReferences(t, old.id);
+      await t`update sources set title=${p.title},metadata=${json(meta)}::text::jsonb,doi=coalesce(doi,${doi}),pmid=coalesce(pmid,${pmid}),pmcid=coalesce(pmcid,${pmcid}),acquired=now() where id=${old.id}`;
+      return String(old.id);
+    }
+    const [s] =
+      await t`insert into sources(doi,pmid,pmcid,title,metadata) values(${doi},${pmid},${pmcid},${p.title},${json(meta)}::text::jsonb) returning id`;
+    return String(s.id);
+  });
+}
+export function sections(text: string) {
+  return text
+    .replace(/\r/g, "")
+    .split(
+      /\n(?=(?:methods?|materials and methods|results?|discussion|limitations?|conclusions?|방법|결과|논의|한계)\b)/i,
+    )
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => ({ heading: s.split("\n")[0].slice(0, 70), text: s }));
+}
+export function markup(raw: string, xml: boolean) {
+  const $ = cheerio.load(raw, { xml });
+  $("script,style,nav,footer,ref-list,back").remove();
+  const body = $("body").first();
+  const parts = body
+    .find("sec")
+    .toArray()
+    .map((el) => ({
+      heading: $(el).children("title").text(),
+      text: $(el)
+        .children("p")
+        .toArray()
+        .map((p) => $(p).text())
+        .join("\n"),
+    }))
+    .filter((p) => p.text);
+  if (parts.length) return parts;
+  $("p,h1,h2,h3,title").each((_, el) => {
+    $(el).before("\n");
+  });
+  return sections(body.length ? body.text() : $.root().text());
+}
+export async function acquire(id: string) {
+  const [s] = await sql`select * from sources where id=${id}`;
+  if (s.metadata.upload) return;
+  let rights = String(s.metadata.license || "미확인").toLowerCase(),
+    url = null;
+  const email = process.env.UNPAYWALL_EMAIL;
+  if (email && s.doi) {
+    const u = await get(
+      "https://api.unpaywall.org/v2/" +
+        encodeURI(s.doi) +
+        "?email=" +
+        encodeURIComponent(email),
+    );
+    url = u.best_oa_location?.url || null;
+    await sql`update sources set metadata=metadata||${json({ oaUrl: url, oaLicense: u.best_oa_location?.license })}::text::jsonb where id=${id}`;
+  }
+  let parts: ReturnType<typeof sections> = [],
+    access = s.metadata.abstract ? "초록만 확보" : "원문 접근 불가";
+  if (
+    s.pmcid &&
+    s.metadata.open &&
+    /^cc[- ]?(by|0)$/.test(rights) &&
+    !s.metadata.flagged
+  ) {
+    const oa = cheerio.load(
+      await get(
+        "https://www.ncbi.nlm.nih.gov/pmc/utils/oa/oa.fcgi?id=" +
+          encodeURIComponent(s.pmcid),
+        true,
+      ),
+      { xml: true },
+    );
+    const record = oa("record").first();
+    const retracted = record.attr("retracted") === "yes";
+    if (retracted) {
+      await sql.begin(async (t) => {
+        await invalidateReferences(t, id);
+        await t`update sources set metadata=metadata||'{"flagged":true}'::jsonb where id=${id}`;
+      });
+    }
+    if (
+      !retracted &&
+      record.attr("id") === s.pmcid &&
+      /^cc[- ]?(by|0)$/i.test(record.attr("license") || "")
+    ) {
+      const xml = await get(europe + s.pmcid + "/fullTextXML", true);
+      const $ = cheerio.load(xml, { xml: true });
+      const license = $("license").attr("xlink:href") || "";
+      if (
+        /^https?:\/\/creativecommons\.org\/(licenses\/by|publicdomain\/zero)\//i.test(
+          license,
+        ) &&
+        $("body").length
+      ) {
+        rights = license;
+        parts = markup(xml, true);
+        if (parts.length)
+          access = $("body p")
+            .toArray()
+            .every((el) => parts.some((p) => p.text.includes($(el).text())))
+            ? "전문 확보"
+            : "일부 본문 확보";
+      }
+    }
+  }
+  await sql.begin(async (t) => {
+    const [prior] =
+      await t`select 1 from source_documents where source_id=${id} and (sections<>${json(parts)}::text::jsonb or rights<>${rights}) for update`;
+    if (prior) await invalidateReferences(t, id);
+    await t`insert into source_documents(source_id,access,sections,rights) values(${id},${access},${json(parts)}::text::jsonb,${rights}) on conflict(source_id) do update set access=excluded.access,sections=excluded.sections,rights=excluded.rights,acquired=now()`;
+  });
+  return { id, access, rights, url };
+}
+export async function extract(bytes: Uint8Array, ext: string) {
+  const decode = (b: Uint8Array) => new TextDecoder().decode(b);
+  if (ext === "pdf")
+    return sections((await extractText(bytes, { mergePages: true })).text);
+  if (ext === "epub") {
+    let size = 0;
+    const files = unzipSync(bytes, {
+      filter: (f) => {
+        size += f.originalSize;
+        check(size <= 20000000, "압축 해제 용량이 너무 큽니다.");
+        check(
+          !/META-INF\/encryption.xml/i.test(f.name),
+          "암호화된 EPUB은 처리하지 않습니다.",
+        );
+        return /\.x?html?$/i.test(f.name);
+      },
+    });
+    return Object.values(files).flatMap((f) => markup(decode(f), false));
+  }
+  return ext === "txt"
+    ? sections(decode(bytes))
+    : markup(decode(bytes), ext === "xml");
+}
+export async function upload(
+  file: File,
+  title: string,
+  rights: string,
+  complete: boolean,
+) {
+  const ext = file.name.split(".").pop()!.toLowerCase();
+  check(
+    title &&
+      rights &&
+      file.size <= 3500000 &&
+      ["html", "xml", "epub", "pdf", "txt"].includes(ext),
+    "자료명과 형식, 용량(3.5MB)을 확인하세요.",
+  );
+  const b = new Uint8Array(await file.arrayBuffer()),
+    parts = await extract(b, ext);
+  check(parts.length, "텍스트 추출 실패");
+  const path = createHash("sha256").update(b).digest("hex") + "." + ext;
+  const bucket = storage();
+  const { error } = await bucket.upload(path, b, {
+    contentType: "application/octet-stream",
+  });
+  if (error) throw Error("Storage 저장 실패 또는 중복 파일 · " + error.message);
+  try {
+    await sql.begin(async (t) => {
+      const [s] =
+        await t`insert into sources(title,metadata) values(${title},'{"upload":true}') returning id`;
+      await t`insert into source_documents(source_id,access,path,sections,rights) values(${s.id},${complete ? "전문 확보" : "일부 본문 확보"},${path},${json(parts)}::text::jsonb,${rights})`;
+    });
+  } catch (e) {
+    await bucket.remove([path]);
+    throw e;
+  }
+}

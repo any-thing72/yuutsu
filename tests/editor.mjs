@@ -1,0 +1,298 @@
+import { chromium } from "playwright-core";
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { unzipSync, strFromU8 } from "fflate";
+import postgres from "postgres";
+const server = spawn(
+  process.execPath,
+  ["node_modules/next/dist/bin/next", "start", "-p", "3117", "-H", "127.0.0.1"],
+  {
+    stdio: "inherit",
+    env: { ...process.env, LOCAL_PREVIEW: "0", PAYMENT_MODE: "mock" },
+  },
+);
+const sql = postgres(process.env.DATABASE_URL);
+const base = "http://127.0.0.1:3117";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  for (let i = 0; i < 30; i++) {
+    try {
+      await fetch(base);
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  const [a] = await sql`select * from articles where title='Revised' limit 1`;
+  const url = base + "/admin/edit/" + a.id;
+  await sql`update articles set status='검토 대기' where id=${a.id}`;
+  await sql`insert into fact_checks(article_id,version,result) values(${a.id},${a.version},'{"pass":true,"reason":"UI fixture"}')`;
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (e) => console.error(e.message));
+  await page.goto(url);
+  assert.equal(await page.locator("aside").count(), 0);
+  await page.fill("[name=password]", process.env.LOCAL_PASSWORD);
+  await page.click("button");
+  await page.getByRole("heading", { name: "검토 대기함" }).waitFor();
+  await page.locator(".row").filter({ hasText: "Revised" }).first().click();
+  await page.getByText("웹 승인", { exact: true }).waitFor();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 930 });
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      width,
+    );
+    await page.screenshot({ path: ".local/review" + width + ".png" });
+  }
+  const reader = await browser.newPage();
+  const article = base + "/article/" + a.id;
+  await reader.goto(article);
+  assert.equal(await reader.locator("article").count(), 0);
+  await page.getByText("웹 승인", { exact: true }).click();
+  await page.getByText("발행 요청", { exact: true }).click();
+  await page.getByText("웹 발행·승인 취소").waitFor();
+  await page
+    .getByText(/버전 .*발행$/)
+    .first()
+    .waitFor();
+  await reader.goto(article);
+  assert.equal(await reader.locator("article h1").textContent(), "Revised");
+  const panel = page
+    .locator("details")
+    .filter({
+      has: page.locator("summary").filter({ hasText: "네이버 프리미엄콘텐츠" }),
+    })
+    .first();
+  async function expand() {
+    if (!(await panel.evaluate((el) => el.open)))
+      await panel.locator("summary").first().click();
+  }
+  await expand();
+  await page.getByText("원문 서식 변환").click();
+  await page
+    .locator("button[value=naverApprove]")
+    .waitFor({ state: "attached" });
+  await expand();
+  const file = base + "/api/naver/" + a.id + "?file=zip";
+  assert.equal((await page.request.get(file)).status(), 404);
+  await page.getByText("저장된 네이버 원고 승인").click();
+  await page
+    .locator("button[value=naverRecord]")
+    .waitFor({ state: "attached" });
+  await expand();
+  assert.equal((await reader.request.get(file)).status(), 404);
+  assert.equal(
+    (await (await page.request.get(file)).body()).subarray(0, 2).toString(),
+    "PK",
+  );
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  await panel.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: ".local/nv-editor.png" });
+  await panel
+    .locator("[name=url]")
+    .fill("https://contents.premium.naver.com/test/channel/contents/12345");
+  await panel.locator("[name=posted]").fill("2025-01-01T09:00");
+  await panel.locator("[name=confirmed]").check();
+  await page.getByText("발행 완료 기록").click();
+  await page
+    .locator("summary")
+    .filter({ hasText: "발행 확인" })
+    .first()
+    .waitFor();
+  await reader.reload();
+  await reader.getByText("네이버 프리미엄콘텐츠에서 읽기").waitFor();
+  const clicked = await reader.request.get(base + "/api/audience/" + a.id, {
+    maxRedirects: 0,
+  });
+  assert.equal(clicked.status(), 302);
+  const [counts] = await sql`select * from audience_daily where target=${a.id}`;
+  assert.ok(+counts.views > 0 && +counts.clicks === 1);
+  await page
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  const [edition] =
+    await sql`select article_id,revision from channel_posts where channel='naver' and posts->>'title'='수정본'`;
+  const packageUrl = base + "/api/naver/" + edition.article_id + "?file=zip";
+  const zip = unzipSync(await (await page.request.get(packageUrl)).body());
+  await page.goto(base + "/admin/edit/" + edition.article_id);
+  await expand();
+  for (const [label, name] of [
+    ["제목", "제목.txt"],
+    ["본문", "본문.txt"],
+    ["참고문헌", "참고문헌.txt"],
+  ]) {
+    await panel
+      .getByRole("button", { name: label + " 복사", exact: true })
+      .click();
+    await page.waitForFunction(
+      async (text) => (await navigator.clipboard.readText()) === text,
+      strFromU8(zip[name]),
+    );
+  }
+  await panel.getByText(/네이버 원고 미리보기/).click();
+  await panel.getByLabel("복사할 문단").selectOption("1");
+  await panel.getByText("선택 문단 복사").click();
+  await page.waitForFunction(
+    async () =>
+      (await navigator.clipboard.readText()) ===
+      "원문 그대로 12.50%와 25.00%를 비교합니다.",
+  );
+  await panel.locator("img").nth(1).scrollIntoViewIfNeeded();
+  await panel
+    .locator("img")
+    .nth(1)
+    .evaluate((el) => el.decode());
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  await panel
+    .locator(".package-download")
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(2600);
+  await page.screenshot({ path: ".local/package-mobile.png" });
+  await page.goto(base + "/admin/channels");
+  await page.getByText("네이버 패키지 일괄 다운로드").click();
+  const batch = page.locator('form[action="/api/naver/batch"]');
+  await batch.locator("input").first().check();
+  await batch.locator("input").nth(1).check();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    batch.locator("button").click(),
+  ]);
+  assert.equal(await download.failure(), null);
+  console.log(
+    "Korean clipboard, references, paragraph, mobile PNG and batch ZIP passed",
+  );
+  const reports = await page.goto(base + "/admin/sales");
+  assert.equal(reports.status(), 200);
+  await page.getByText("Revised").first().waitFor();
+  await page.goto(url);
+  await page.getByLabel("제목", { exact: true }).fill("수정 테스트");
+  await page.getByText("저장 후 재검증").click();
+  await page
+    .getByText(/버전 .*검증 중/)
+    .first()
+    .waitFor();
+  await page.getByText(/네이버 패키지 버전/).waitFor();
+  assert.equal((await page.request.get(file)).status(), 404);
+  await reader.reload();
+  assert.equal(await reader.locator("article").count(), 0);
+  console.log("Editor browser workflow passed");
+  const [locked] = await sql`select id from published where paid`;
+  const [open] = await sql`select id from published where not paid`;
+  await reader.setViewportSize({ width: 390, height: 844 });
+  reader.setDefaultTimeout(8000);
+  const paidUrl = base + "/article/" + locked.id;
+  for (const url of [
+    paidUrl,
+    base + "/",
+    base + "/search?q=secret-content",
+    base + "/features",
+    base + "/articles",
+  ]) {
+    const res = await reader.goto(url);
+    assert.equal(res.status(), 200);
+    assert.ok(!(await res.text()).includes("secret-content-4829"));
+  }
+  await reader.goto(base + "/account");
+  await reader.fill("input[name=email]", "mobile@example.org");
+  await reader.fill("input[name=password]", "only-for-tests-12345");
+  await reader.getByText("무료 회원가입").click();
+  await reader.getByRole("heading", { name: "내 서재" }).waitFor();
+  await reader.goto(base + "/search");
+  await reader.fill("[name=q]", "검증용 무료");
+  await reader.locator("main .search button").click();
+  await reader.locator(".stories a").first().click();
+  await reader.getByText("읽기 테스트").waitFor();
+  await reader.waitForTimeout(800);
+  await reader.getByRole("button", { name: "북마크", exact: true }).click();
+  await reader.getByText("북마크 해제").waitFor();
+  await reader.goto(base + "/account");
+  assert.equal(await reader.getByText("검증용 무료 기사").count(), 2);
+  await reader.screenshot({ path: ".local/mobile-shelf.png" });
+  assert.equal(
+    await reader.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  await reader.goto(paidUrl);
+  await reader.locator("article").getByText("공개 소개").waitFor();
+  assert.equal(
+    await reader.getByText(/결제|구매하기|구독|secret-content-4829/).count(),
+    0,
+  );
+  assert.equal(await reader.locator('a[href*="audience"]').count(), 0);
+  assert.equal(
+    (await reader.request.post(base + "/api/portone")).status(),
+    410,
+  );
+  const visitor = await browser.newPage();
+  assert.ok(
+    !(await (await visitor.goto(paidUrl)).text()).includes(
+      "secret-content-4829",
+    ),
+  );
+  assert.ok(
+    !(await (await visitor.goto(base + "/account")).text()).includes(
+      "mobile@example.org",
+    ),
+  );
+  console.log(
+    "Mobile signup, search, history, bookmark, billing pause and anonymous isolation passed",
+  );
+  await page.goto(base + "/admin/x?view=write");
+  await page.selectOption("select[name=kind]", "공감형");
+  await page.fill("textarea[name=body]", "이 마음은 영원히 끝나지 않는다.");
+  await page.getByText("검토용 원고 저장").click();
+  await page.getByRole("alert").waitFor();
+  assert.match(await page.inputValue("textarea[name=body]"), /영원히/);
+  await page.fill(
+    "textarea[name=body]",
+    "단체 대화방에 새 소식이 없나 열어 보고, 새 메시지가 여러 개면 일단 다시 닫는다.",
+  );
+  await page.getByText("검토용 원고 저장").click();
+  await page.getByText("X 발행 승인", { exact: true }).waitFor();
+  for (const k of ["original", "safe", "verified"])
+    await page.check("input[name=" + k + "]");
+  await page.getByText("X 발행 승인", { exact: true }).click();
+  await page.locator("button[value=schedule]").waitFor();
+  await page.locator("button[value=schedule]").click();
+  await page.getByText(/발행 예정/).waitFor();
+  await page.getByText("예약·승인 취소").click();
+  await page.getByText("X 발행 승인", { exact: true }).waitFor();
+  await page.goto(base + "/admin/x?view=candidates");
+  await page.getByText("이 후보로 편집", { exact: false }).first().waitFor();
+  await page.getByText("이 후보로 편집", { exact: false }).first().click();
+  await page.waitForURL(/view=write&run=/);
+  assert.match(await page.inputValue("textarea[name=body]"), /계획/);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 960 });
+    for (const view of ["list", "candidates", "stats", "settings", "history"]) {
+      await page.goto(base + "/admin/x?view=" + view);
+      await page.evaluate(() => document.fonts.ready);
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width,
+      );
+      await page.screenshot({
+        path: ".local/x-" + view + width + ".png",
+        fullPage: true,
+      });
+    }
+  }
+  console.log(
+    "X manual writing, safety, approval, schedule, cancellation, candidate selection, responsive views passed",
+  );
+} finally {
+  await sql.end();
+  await browser.close();
+  server.kill();
+}

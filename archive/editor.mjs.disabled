@@ -1,0 +1,146 @@
+import { chromium } from "playwright-core";
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import postgres from "postgres";
+const server = spawn(
+  process.execPath,
+  ["node_modules/next/dist/bin/next", "start", "-p", "3117", "-H", "127.0.0.1"],
+  {
+    stdio: "inherit",
+    env: { ...process.env, LOCAL_PREVIEW: "0", PAYMENT_MODE: "mock" },
+  },
+);
+const sql = postgres(process.env.DATABASE_URL);
+const base = "http://127.0.0.1:3117";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  for (let i = 0; i < 30; i++) {
+    try {
+      await fetch(base);
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  const [a] = await sql`select * from articles where title='Revised' limit 1`;
+  const url = base + "/admin/edit/" + a.id;
+  await sql`update articles set status='검토 대기' where id=${a.id}`;
+  await sql`insert into fact_checks(article_id,version,result) values(${a.id},${a.version},'{"pass":true,"reason":"UI fixture"}')`;
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (e) => console.error(e.message));
+  await page.goto(url);
+  assert.equal(await page.locator("aside").count(), 0);
+  await page.fill("[name=password]", process.env.LOCAL_PASSWORD);
+  await page.click("button");
+  await page.getByRole("heading", { name: "검토 대기함" }).waitFor();
+  await page.locator(".row").filter({ hasText: "Revised" }).first().click();
+  await page.getByText("웹 승인", { exact: true }).waitFor();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 930 });
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      width,
+    );
+    await page.screenshot({ path: ".local/review" + width + ".png" });
+  }
+  const reader = await browser.newPage();
+  const article = base + "/article/" + a.id;
+  await reader.goto(article);
+  assert.equal(await reader.locator("article").count(), 0);
+  await page.getByText("웹 승인", { exact: true }).click();
+  await page.getByText("발행 요청", { exact: true }).click();
+  await page.getByText("웹 발행·승인 취소").waitFor();
+  await page
+    .getByText(/버전 .*발행$/)
+    .first()
+    .waitFor();
+  await reader.goto(article);
+  assert.equal(await reader.locator("article h1").textContent(), "Revised");
+  await page.getByLabel("제목", { exact: true }).fill("수정 테스트");
+  await page.getByText("저장 후 재검증").click();
+  await page
+    .getByText(/버전 .*검증 중/)
+    .first()
+    .waitFor();
+  await reader.reload();
+  assert.equal(await reader.locator("article").count(), 0);
+  console.log("Editor browser workflow passed");
+  const [locked] = await sql`select id from published where paid`;
+  const [open] = await sql`select id from published where not paid`;
+  await reader.setViewportSize({ width: 390, height: 844 });
+  reader.setDefaultTimeout(8000);
+  const paidUrl = base + "/article/" + locked.id;
+  for (const url of [
+    paidUrl,
+    base + "/",
+    base + "/search?q=secret-content",
+    base + "/features",
+    base + "/articles",
+  ]) {
+    const res = await reader.goto(url);
+    assert.equal(res.status(), 200);
+    assert.ok(!(await res.text()).includes("secret-content-4829"));
+  }
+  await reader.goto(base + "/account");
+  await reader.fill("input[name=email]", "mobile@example.org");
+  await reader.fill("input[name=password]", "only-for-tests-12345");
+  await reader.getByText("무료 회원가입").click();
+  await reader.getByRole("heading", { name: "내 서재" }).waitFor();
+  await reader.goto(base + "/search");
+  await reader.fill("[name=q]", "검증용 무료");
+  await reader.locator("main .search button").click();
+  await reader.locator(".stories a").first().click();
+  await reader.getByText("읽기 테스트").waitFor();
+  await reader.waitForTimeout(800);
+  await reader.getByRole("button", { name: "북마크", exact: true }).click();
+  await reader.getByText("북마크 해제").waitFor();
+  await reader.goto(base + "/account");
+  assert.equal(await reader.getByText("검증용 무료 기사").count(), 2);
+  await reader.screenshot({ path: ".local/mobile-shelf.png" });
+  assert.equal(
+    await reader.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  await reader.goto(paidUrl);
+  await reader.locator("article").getByText("공개 소개").waitFor();
+  await reader.getByText("로컬 모의 구매하기").click();
+  await reader.getByText(/소장판.*결제 완료/).waitFor();
+  await reader.goto(paidUrl);
+  await reader.getByText("secret-content-4829").waitFor();
+  await reader.goto(base + "/account");
+  await reader.getByText(/로컬 모의 매월/).click();
+  await reader.getByText("다음 달부터 해지").click();
+  await reader
+    .getByText(/해지 예정/)
+    .waitFor()
+    .catch(async (e) => {
+      console.log(
+        await reader.locator("body").innerText(),
+        await sql`select status from subscriptions`,
+      );
+      throw e;
+    });
+  const visitor = await browser.newPage();
+  assert.ok(
+    !(await (await visitor.goto(paidUrl)).text()).includes(
+      "secret-content-4829",
+    ),
+  );
+  assert.ok(
+    !(await (await visitor.goto(base + "/account")).text()).includes(
+      "mobile@example.org",
+    ),
+  );
+  console.log(
+    "Mobile signup, search, history, bookmark, mock payment, cancellation and anonymous isolation passed",
+  );
+} finally {
+  await sql.end();
+  await browser.close();
+  server.kill();
+}

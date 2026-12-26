@@ -1,0 +1,429 @@
+import { provider } from "../lib/payments";
+import Link from "next/link";
+import { sql } from "../lib/db";
+import { billingMode } from "../lib/members";
+import { rubric } from "../lib/manage";
+import { update } from "./manage-action";
+type Row = Record<string, any>;
+const field = (name: string, label: string, value = "", multi = false) => (
+  <label key={name}>
+    {label}
+    {multi ? (
+      <textarea name={name} rows={3} defaultValue={value} />
+    ) : (
+      <input name={name} defaultValue={value} />
+    )}
+  </label>
+);
+const tick = (name: string, label: string, on = false) => (
+  <label>
+    <input type="checkbox" name={name} defaultChecked={on} /> {label}
+  </label>
+);
+const button = (op: string, title: string) => (
+  <button name="op" value={op}>
+    {title}
+  </button>
+);
+function Form({
+  back,
+  id = "",
+  v,
+  children,
+}: {
+  back: string;
+  id?: string;
+  v?: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <form action={update} className="stack my-4">
+      <input name="back" type="hidden" value={"/admin/" + back} />
+      <input name="id" type="hidden" value={id} />
+      <input name="version" type="hidden" value={v} />
+      {children}
+    </form>
+  );
+}
+function choose(name: string, values: string[], current?: string) {
+  return (
+    <select name={name} defaultValue={current}>
+      {values.map((x) => (
+        <option key={x}>{x}</option>
+      ))}
+    </select>
+  );
+}
+function picks(name: string, items: Row[], selected: string[] = []) {
+  return (
+    <div className="picks">
+      {items.map((r) => (
+        <label key={r.id}>
+          <input
+            type="checkbox"
+            value={r.id}
+            name={name}
+            defaultChecked={selected.includes(r.id)}
+          />{" "}
+          {r.title || r.name}
+        </label>
+      ))}
+    </div>
+  );
+}
+export async function ReviewTools({ id, v }: { id: string; v: number }) {
+  const [p] =
+    await sql`select * from content_access_policies where article=${id}`;
+  const [review] =
+    await sql`select * from expert_reviews where article=${id} and version=${v}`;
+  const records =
+    await sql`select * from analysis_records where article=${id} order by created desc`;
+  const props = { back: "edit/" + id, id, v };
+  return (
+    <>
+      <details>
+        <summary>
+          공개 범위 · {p?.paid ? "유료" : "무료"}　{p?.risk}
+        </summary>
+        <Form {...props}>
+          {tick("paid", "유료", p?.paid)}
+          <label>
+            미리보기 블록 수
+            <input
+              type="number"
+              min="0"
+              name="preview"
+              defaultValue={p?.preview || 0}
+            />
+          </label>
+          {choose("risk", ["일반", "전문가 검토", "위기·도움"], p?.risk)}
+          <small>정책을 저장하면 공개와 기존 승인이 취소됩니다.</small>
+          {button("policy", "정책 저장")}
+        </Form>
+      </details>
+      <details>
+        <summary>전문가 감수 · {review ? "확인" : "미등록"}</summary>
+        {review ? (
+          <p>
+            {review.reviewer} {review.details}
+          </p>
+        ) : (
+          <Form {...props}>
+            {field("reviewer", "감수자 및 자격")}
+            {field("details", "감수 날짜 및 범위")}
+            {tick(
+              "confirmed",
+              "이 버전의 실제 감수와 공개 동의를 확인했습니다",
+            )}
+            {button("expert", "감수 기록")}
+          </Form>
+        )}
+      </details>
+      <details>
+        <summary>편집장 평가</summary>
+        <Form {...props}>
+          {rubric.map((r, i) => (
+            <label key={r} className="flex justify-between">
+              {r}
+              {choose("r" + i, ["보류", "예", "아니요"])}
+            </label>
+          ))}
+          {button("rating", "평가 저장")}
+        </Form>
+      </details>
+      <details>
+        <summary>데이터 분석 기록</summary>
+        {records.map((r, i) => (
+          <div key={i}>
+            <p>
+              버전 {r.version} · {r.source}
+            </p>
+            <p>{r.method}</p>
+            <pre className="whitespace-pre-wrap">{r.code}</pre>
+            <p>
+              {r.result} {r.limits}
+            </p>
+          </div>
+        ))}
+        <Form {...props}>
+          {["출처", "방법", "재현 코드", "분석 결과", "한계"].map((s, i) =>
+            field(
+              ["source", "method", "code", "result", "limits"][i],
+              s,
+              "",
+              true,
+            ),
+          )}
+          {tick("publicData", "개인 식별 정보가 없는 공개 자료")}
+          {tick("verified", "직접 재계산하거나 원문 수치와 대조함")}
+          {button("analysis", "분석 기록")}
+        </Form>
+      </details>
+      <details>
+        <summary>오류 정정</summary>
+        <Form {...props}>
+          {field("notice", "공개 정정문", "", true)}
+          {button("correction", "정정문 등록")}
+        </Form>
+      </details>
+    </>
+  );
+}
+export async function Manage({ tab }: { tab: string }) {
+  const articles =
+    await sql`select id,title,status from articles order by updated desc`;
+  if (tab === "sales") {
+    const [s] = await sql`select * from site_options`;
+    const products =
+      await sql`select p.*,(select amount from prices where product=p.id order by created desc limit 1) amount,array(select article from product_contents where product=p.id) ids from products p order by kind='구독' desc`;
+    const orders =
+      await sql`select o.id,o.provider,o.kakao_tid,o.created,o.name,o.amount,o.status,o.error,p.email,r.reason from orders o join profiles p on o.user_id=p.id left join refunds r on r.order_id=o.id where mode=${billingMode()} order by created desc`;
+    const subs =
+      await sql`select s.status,s.expires,p.email from subscriptions s join profiles p on s.user_id=p.id where mode=${billingMode()}`;
+    return (
+      <>
+        <p>
+          신규 주문　{provider() === "kakaopay" ? "카카오페이" : provider()}
+          　결제 환경　{billingMode()}　순매출　
+          {orders
+            .reduce((n, r) => n + (r.status === "결제 완료" ? r.amount : 0), 0)
+            .toLocaleString("ko")}
+          원
+        </p>
+        <details>
+          <summary>판매 및 사이트 정책</summary>
+          <Form back={tab}>
+            {tick("sales", "판매 및 자동 갱신 활성화", s.sales)}
+            {tick("crawl", "검색 크롤러 허용", s.crawl)}
+            {tick("ai", "AI 학습 크롤러 허용", s.ai_crawl)}
+            {field("monthly", "AI 월 한도 (USD)", s.monthly)}
+            {button("options", "정책 저장")}
+          </Form>
+        </details>
+        {([...products, {}] as Row[]).map((p) => (
+          <details key={p.id || "new"}>
+            <summary>
+              {p.name || "상품 추가"}{" "}
+              {p.id && (p.active ? "· 판매 설정" : "· 판매 중지")}
+            </summary>
+            <Form back={tab} id={p.id}>
+              {field("name", "상품명", p.name)}
+              {field("amount", "가격 (원)", p.amount)}
+              {field("scope", "이용 범위", p.scope)}
+              {p.kind !== "구독" && (
+                <>
+                  {choose(
+                    "kind",
+                    ["특집", "교양서", "보고서", "큐레이션"],
+                    p.kind,
+                  )}
+                  <strong>제공할 글</strong>
+                  {picks("article", articles, p.ids)}
+                </>
+              )}
+              {tick("active", "판매 활성화", p.active)}
+              {button("product", "상품 저장")}
+            </Form>
+          </details>
+        ))}
+        <h2>구독</h2>
+        {subs.map((s) => (
+          <p key={s.email}>
+            {s.email} · {s.status} · {s.expires.toLocaleDateString("ko")}
+          </p>
+        ))}
+        <h2>주문 및 환불</h2>
+        {orders.map((o) => (
+          <details key={o.id}>
+            <summary>
+              {o.email}　{o.name}　{o.amount}원　{o.status}
+            </summary>
+            {o.created.toLocaleString("ko", { timeZone: "Asia/Seoul" })}　{o.id}{" "}
+            {o.reason} {o.error}
+            {o.provider === "kakaopay" && o.kakao_tid && (
+              <Form back={tab} id={o.id}>
+                카카오페이 거래번호 {o.kakao_tid}
+                {button("reconcileKakao", "카카오페이 거래 대조")}
+              </Form>
+            )}
+            {o.status === "결제 완료" && (
+              <Form back={tab} id={o.id}>
+                {field("reason", "환불 사유")}
+                <label>
+                  <input type="checkbox" required /> 전액 환불과 권한 회수를
+                  확인했습니다
+                </label>
+                {button("refund", "전액 환불 실행")}
+              </Form>
+            )}
+          </details>
+        ))}
+      </>
+    );
+  }
+  const isConcept = tab === "concepts";
+  const concepts =
+    await sql`select c.*,array(select display from concept_aliases where concept=c.id and display not in(c.name,c.english)) aliases,array(select article from article_concepts where concept=c.id) ids from concepts c order by name`;
+  const relations = await sql`select * from concept_relations`;
+  const collections =
+    await sql`select c.*,array(select article from collection_articles where collection=c.id order by position) ids,array(select concept from collection_concepts where collection=c.id) concept_ids from editorial_collections c order by updated desc`;
+  const proposals =
+    await sql`select * from collection_proposals where (kind='개념')=${isConcept} and status='검토 대기' order by created desc`;
+  const schedules = await sql`select * from schedules`;
+  function editor(r: Row) {
+    return (
+      <details key={r.id || r.proposal || "new"}>
+        <summary>
+          {r.proposal ? "AI 제안 · " : ""}
+          {r.name || r.title || (isConcept ? "개념 추가" : "특집 추가")}　
+          {r.id && (r.approved ? "공개" : "초안")}
+        </summary>
+        {r.proposal && (
+          <>
+            <p>
+              {r.gaps} {r.comparison} {r.relation} {r.next}
+            </p>
+            <Form back={tab} id={r.proposal}>
+              {button("dismiss", "제안 검토 종료")}
+            </Form>
+          </>
+        )}
+        <Form back={tab} id={r.id}>
+          <input type="hidden" name="proposal" value={r.proposal || ""} />
+          {isConcept ? (
+            <>
+              {field("name", "한국어 명칭", r.name)}
+              {field("english", "영문 명칭", r.english)}
+              {field("aliases", "유의어 (쉼표 구분)", r.aliases?.join(", "))}
+              {field("definition", "정의", r.definition, true)}
+              {field("field", "분야", r.field)}
+              {field("refs", "참고문헌", r.refs, true)}
+              <strong>관련 기사</strong>
+              {picks("article", articles, r.ids)}
+              {concepts
+                .filter((c) => c.id !== r.id)
+                .map((c) =>
+                  field(
+                    "rel-" + c.id,
+                    c.name + "와의 관계",
+                    relations.find(
+                      (x) => x.origin === r.id && x.target === c.id,
+                    )?.relation,
+                  ),
+                )}
+              <div className="bar">
+                {button("concept", "초안 저장")}
+                {button("conceptApprove", "검토 후 공개")}
+              </div>
+            </>
+          ) : (
+            <>
+              {choose(
+                "kind",
+                ["특집", "주간", "월간", "보고서", "큐레이션"],
+                r.kind,
+              )}
+              {field("title", "제목", r.title)}
+              {field("intro", "공개 소개", r.intro, true)}
+              {field("notes", "추가 분석과 편집 메모", r.notes, true)}
+              {tick("paid", "유료 특집", r.paid)}
+              <strong>권장 순서 (빈칸은 제외)</strong>
+              {articles.map((a) => (
+                <label key={a.id} className="orderLine">
+                  <input
+                    type="number"
+                    min="1"
+                    name={"rank-" + a.id}
+                    defaultValue={
+                      r.ids?.includes(a.id) ? r.ids.indexOf(a.id) + 1 : ""
+                    }
+                  />
+                  <Link prefetch={false} href={"/admin/edit/" + a.id}>
+                    {a.title} · {a.status}
+                  </Link>
+                </label>
+              ))}
+              {picks("concept", concepts, r.concept_ids)}
+              {tick("reviewed", "소개와 구성의 가독성 및 근거 검토 완료")}
+              <div className="bar">
+                {button("collection", "초안 저장")}
+                {button("collectionApprove", "검토 후 공개")}
+              </div>
+            </>
+          )}
+        </Form>
+        {isConcept && r.id && concepts.length > 1 && (
+          <Form back={tab} id={r.id}>
+            <label>
+              병합 대상
+              <select name="to">
+                {concepts
+                  .filter((c) => c.id !== r.id)
+                  .map((c) => (
+                    <option value={c.id} key={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              <input type="checkbox" required /> 대상 정의를 유지하고 공개를
+              보류합니다.
+            </label>
+            {button("merge", "개념 병합")}
+          </Form>
+        )}
+      </details>
+    );
+  }
+  return (
+    <>
+      {(isConcept ? ["개념"] : ["주간", "월간"]).map((k) => {
+        const s = schedules.find((x) => x.kind === k);
+        return (
+          <details key={k}>
+            <summary>
+              {k} 기획 실행 {s?.enabled ? "· 예약 중" : ""}
+            </summary>
+            <Form back={tab}>
+              <input type="hidden" name="kind" value={k} />
+              {isConcept ? (
+                <select name="article" required>
+                  {articles.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <>
+                  {field("subject", "기획 주제", s?.subject)}
+                  <label>
+                    다음 실행 (한국 시간)
+                    <input
+                      type="datetime-local"
+                      name="date"
+                      defaultValue={
+                        s?.next_at
+                          ? new Date(+s.next_at + 32400000)
+                              .toISOString()
+                              .slice(0, 16)
+                          : ""
+                      }
+                    />
+                  </label>
+                  {tick("schedule", "반복 예약", s?.enabled)}
+                  {button("schedule", "예약 저장")}
+                </>
+              )}
+              {button("plan", "지금 실행")}
+            </Form>
+          </details>
+        );
+      })}
+      {editor({})}
+      {proposals.map((p) => editor({ ...p.content, proposal: p.id }))}
+      {(isConcept ? concepts : collections).map(editor)}
+    </>
+  );
+}

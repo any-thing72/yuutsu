@@ -1,0 +1,135 @@
+"use client";
+import { useEffect, useState, useRef } from "react";
+import { progress, purchase, confirmPayment } from "./member-actions";
+export function Reading({ id, resume }: { id: string; resume: number }) {
+  useEffect(() => {
+    if (resume) document.getElementById("block-" + resume)?.scrollIntoView();
+    let timer: ReturnType<typeof setTimeout>;
+    function record() {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const nodes = Array.from(
+          document.querySelectorAll("article [id^=block-]"),
+        );
+        const index =
+          nodes.filter(
+            (n) => n.getBoundingClientRect().top < innerHeight * 0.33,
+          ).length - 1;
+        progress(id, Math.max(0, index)).catch(() => {});
+      }, 450);
+    }
+    record();
+    window.addEventListener("scroll", record);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("scroll", record);
+    };
+  }, [id, resume]);
+  return null;
+}
+export function Pay({
+  price,
+  bill,
+  mode,
+  kakao,
+}: {
+  price: string;
+  bill: boolean;
+  mode: string;
+  kakao: boolean;
+}) {
+  const [busy, set] = useState(false),
+    [error, msg] = useState("");
+  async function start() {
+    set(true);
+    try {
+      const o = await purchase(price);
+      if (o.kakao) {
+        window.location.assign(
+          /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+            ? o.kakao.mobile
+            : o.kakao.desktop,
+        );
+        return;
+      }
+      let key;
+      if (o.mode === "mock") key = "local";
+      else {
+        const sdk = await import("@portone/browser-sdk/v2");
+        const base = {
+          storeId: o.storeId,
+          channelKey: o.channelKey,
+          customer: { customerId: o.customerId },
+          redirectUrl: o.redirectUrl,
+        };
+        if (o.bill) {
+          const r = await sdk.requestIssueBillingKey({
+            ...base,
+            billingKeyMethod: "CARD",
+            issueId: o.id,
+            issueName: o.name,
+          });
+          if (!r || r.code || !r.billingKey) throw Error();
+          key = r.billingKey;
+        } else {
+          const r = await sdk.requestPayment({
+            ...base,
+            paymentId: o.id,
+            orderName: o.name,
+            totalAmount: o.amount,
+            currency: "KRW",
+            payMethod: "CARD",
+          });
+          if (!r || r.code) throw Error();
+        }
+      }
+      await confirmPayment(o.id, key);
+      window.location.assign("/account");
+    } catch {
+      msg("결제 완료를 확인하지 못했습니다. 결제 내역을 확인하세요.");
+      set(false);
+    }
+  }
+  return (
+    <>
+      <button className="primary" disabled={busy} onClick={start}>
+        {busy
+          ? "확인 중"
+          : (mode === "mock"
+              ? "로컬 모의 "
+              : mode === "test"
+                ? "테스트 "
+                : "") +
+            (kakao ? "카카오페이로 " : "") +
+            (bill ? "매월 정기결제 동의 및 구독" : "구매하기")}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+export function PaymentReturn() {
+  const once = useRef(false);
+  const [label, set] = useState("결제를 확인하고 있습니다.");
+  useEffect(() => {
+    if (once.current) return;
+    once.current = true;
+    const q = new URLSearchParams(window.location.search);
+    history.replaceState(null, "", "/checkout/return");
+    if (q.has("code") || !q.get("order")) {
+      set("결제가 취소되었거나 실패했습니다.");
+      return;
+    }
+    const state = q.get("state") || undefined;
+    const canceled =
+      !!state && ["cancel", "fail"].includes(q.get("result") || "");
+    confirmPayment(
+      q.get("order")!,
+      q.get(state ? "pg_token" : "billingKey") || undefined,
+      state,
+      canceled,
+    )
+      .then(() => window.location.replace("/account"))
+      .catch(() => set("결제 내역에서 처리 상태를 확인하세요."));
+  }, []);
+  return <p>{label}</p>;
+}

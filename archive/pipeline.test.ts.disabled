@@ -1,0 +1,711 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { sql, json } from "../lib/db";
+import { acquire, collect, extract, remember } from "../lib/research";
+import { score, step, verify, reserve } from "../lib/pipeline";
+import { command, save, enqueue, reconcile, rerun } from "../lib/editor";
+import { dispatch, tick } from "../lib/dispatch";
+import { defaults } from "../lib/model";
+import { zipSync, strToU8 } from "fflate";
+delete process.env.SEARCH_ENDPOINT;
+assert.match(process.env.DATABASE_URL!, /55432\/test_\d+$/);
+after(async () => {
+  await sql.end();
+});
+const testRecords = [1, 2].map((i) => ({
+  title: "TEST " + i,
+  doi: "10.0000/test" + i,
+  pmid: String(i),
+  pmcid: "PMC" + i,
+  isOpenAccess: "Y",
+  license: "cc by",
+}));
+const xml =
+  '<article><license xlink:href="https://creativecommons.org/licenses/by/4.0/"/><body><sec><title>Results</title><p>Evidence fixture</p></sec></body></article>';
+let ai: unknown,
+  x = 403,
+  ok = true;
+global.fetch = async (url, init) => {
+  const u = String(url);
+  if (u.includes("eutils"))
+    return ok
+      ? Response.json({ esearchresult: { idlist: ["1", "2"] } })
+      : new Response("", { status: 503 });
+  if (u.includes("oa.fcgi"))
+    return new Response(
+      '<OA><records><record id="' +
+        new URL(u).searchParams.get("id") +
+        '" license="CC BY" retracted="no"/></records></OA>',
+    );
+  if (u.includes("fullTextXML")) return new Response(xml);
+  if (u.includes("ebi.ac.uk"))
+    return Response.json({ resultList: { result: testRecords } });
+  if (u.includes("api.x.com"))
+    return Response.json({ data: { id: "123" } }, { status: x });
+  if (u.includes("openai.com"))
+    return Response.json({
+      object: "response",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [
+            { type: "output_text", text: ai === null ? "bad" : json(ai) },
+          ],
+        },
+      ],
+      usage: { input_tokens: 50, output_tokens: 20 },
+    });
+  throw Error("Unexpected network");
+};
+const ratings = {
+  ratings: [1, 1, 1, 1, 1],
+  fatal: false,
+  duplicate: false,
+  reason: "test",
+};
+async function advance(output?: unknown) {
+  ai = output;
+  assert.ok(await step());
+  const [job] =
+    await sql`select * from pipeline_jobs order by created desc limit 1`;
+  assert.notEqual(job.status, "실패", job.error);
+  return job.context;
+}
+test("collection failure", async () => {
+  ok = false;
+  await assert.rejects(collect("test", 2), /503/);
+  ok = true;
+});
+test("identifier deduplication, inaccessible full text", async () => {
+  const id = await remember({ title: "restricted", doi: "10.0/TEST" });
+  assert.equal(await remember({ title: "restricted", doi: "10.0/test" }), id);
+  assert.equal((await acquire(id))?.access, "원문 접근 불가");
+});
+test("EPUB and XML", async () => {
+  assert.match(
+    (
+      await extract(
+        zipSync({ "1.xhtml": strToU8("<body><p>Hello</p></body>") }),
+        "epub",
+      )
+    )[0].text,
+    /Hello/,
+  );
+  assert.equal((await extract(strToU8(xml), "xml"))[0].heading, "Results");
+});
+test("evidence gate", () => {
+  assert.equal(
+    score({ ...ratings, ratings: [1, 0.5, 1, 1, 1] }, defaults).accepted,
+    false,
+  );
+  assert.equal(score({ ...ratings, fatal: true }, defaults).accepted, false);
+});
+test("RLS denies editorial reads", async () => {
+  await assert.rejects(
+    sql.begin(async (t) => {
+      await t`set local role anon`;
+      await t`select * from articles`;
+    }),
+    /permission denied/,
+  );
+});
+test("research to reviewed release and independent X approval", async () => {
+  await sql`update settings set data='{"enabled":true}'`;
+  await enqueue(0, 8, {});
+  const { ids } = await advance();
+  await advance();
+  await advance({
+    ids,
+    question: "Test?",
+    search: "test",
+    value: "test",
+    knowledge: "test",
+    difference: "test",
+  });
+  await advance(ratings);
+  await advance({ analysis: "test", limitations: "test", sufficient: true });
+  const article = {
+    title: "Test",
+    category: "심리학",
+    blocks: [{ type: "문단" as const, text: "Test." }],
+    refs: ids.map((id: string) => ({ id, location: "Results" })),
+  };
+  await advance(article);
+  await advance({ review: "test", article });
+  const { article: id, version: v } = await advance({
+    reason: "test",
+    visual: null,
+  });
+  const fact = {
+    pass: true,
+    sensitive: false,
+    help: false,
+    readability: "test",
+    reason: "test",
+    claims: [
+      {
+        sentence: "Test.",
+        id: ids[0],
+        location: "Results",
+        quote: "Evidence fixture",
+        supported: true,
+      },
+    ],
+    issues: [],
+  };
+  assert.equal(verify(fact, [], article).pass, false);
+  await assert.rejects(command(id, v, "approve", "tester"));
+  await advance(fact);
+  assert.equal((await sql`select * from published`).length, 0);
+  await command(id, v, "approve", "tester");
+  await command(id, v, "publish", "tester");
+  await assert.rejects(command(id, v, "publish", "tester"));
+  assert.equal(
+    (
+      await sql.begin(async (t) => {
+        await t`set local role anon`;
+        return await t`select * from published`;
+      })
+    ).length,
+    1,
+  );
+  await command(id, v, "xgen", "tester");
+  await advance({
+    posts: ["Test. " + process.env.SITE_URL + "/article/" + id],
+  });
+  await assert.rejects(command(id, v, "publish", "tester", "", "", "x"));
+  await command(id, v, "approve", "tester", "", "", "x");
+  await command(id, v, "publish", "tester", "", "", "x");
+  await dispatch();
+  assert.match(
+    (await sql`select error from publication_jobs where channel='x'`)[0].error,
+    /403/,
+  );
+  x = 503;
+  await command(id, v, "publish", "tester", "", "", "x");
+  await dispatch();
+  const [ambiguous] =
+    await sql`select id from publication_jobs where status='확인 필요'`;
+  await assert.rejects(command(id, v, "publish", "tester", "", "", "x"));
+  await reconcile(ambiguous.id, "");
+  x = 201;
+  await command(id, v, "publish", "tester", "", "", "x");
+  await dispatch();
+  await assert.rejects(command(id, v, "publish", "tester", "", "", "x"));
+  await sql.begin(async (t) => {
+    await save(t, { ...article, title: "Revised" }, id, v);
+  });
+  assert.equal((await sql`select * from published`).length, 0);
+  assert.equal(
+    (await sql`select * from editorial_approvals where revoked is null`).length,
+    0,
+  );
+  await assert.rejects(command(id, v, "approve", "tester"));
+  await command(id, v + 1, "verify", "tester");
+  await advance({ ...fact, claims: [] });
+  await assert.rejects(command(id, v + 1, "approve", "tester"));
+});
+test("resubmission, scheduled publication and source changes", async () => {
+  const [r] =
+    await sql`select * from agent_runs where stage=8 order by created desc limit 1`;
+  const { article: id, version: v } = r.input.context;
+  const [source] =
+    await sql`select source_id from article_citations where article_id=${id} and position=0`;
+  await rerun(r.id);
+  await advance({
+    pass: true,
+    sensitive: false,
+    help: false,
+    readability: "test",
+    reason: "test",
+    claims: [
+      {
+        id: source.source_id,
+        quote: "Evidence fixture",
+        sentence: "Test.",
+        supported: true,
+        location: "Results",
+      },
+    ],
+    issues: [],
+  });
+  await command(id, v, "approve", "tester");
+  await command(id, v, "publish", "tester", "", "2020-01-01T00:00");
+  assert.equal((await sql`select * from published`).length, 0);
+  await dispatch();
+  assert.equal((await sql`select * from published`).length, 1);
+  await remember({ ...testRecords[0], authorString: "Changed" });
+  assert.equal((await sql`select * from published`).length, 0);
+  assert.equal(
+    (await sql`select * from editorial_approvals where revoked is null`).length,
+    0,
+  );
+});
+test("budget refuses paid work", async () => {
+  const [r] = await sql`select id from agent_runs limit 1`;
+  await assert.rejects(reserve(r.id, 1, 0), /비용/);
+});
+test("invalid AI output persisted", async () => {
+  ai = null;
+  await enqueue(2, 3, {});
+  await step();
+  assert.match(
+    (await sql`select error from agent_runs order by created desc limit 1`)[0]
+      .error,
+    /JSON/,
+  );
+  await sql`update settings set data='{}'`;
+  await tick();
+});
+
+import { manage, merge } from "../lib/manage";
+import { catalog, note } from "../lib/members";
+import {
+  beginOrder,
+  complete,
+  settle,
+  mockReceipt,
+  refund,
+  renewDue,
+  webhook,
+} from "../lib/payments";
+const uid = crypto.randomUUID(),
+  other = crypto.randomUUID();
+const paid = crypto.randomUUID(),
+  free = crypto.randomUUID(),
+  product = crypto.randomUUID();
+const aId = crypto.randomUUID(),
+  bId = crypto.randomUUID(),
+  feature = crypto.randomUUID();
+const run = (data: Record<string, string | string[]>) => {
+  const f = new FormData();
+  for (const [key, value] of Object.entries(data))
+    for (const s of [value].flat()) f.append(key, s);
+  return manage("tester", f);
+};
+async function allowed(user: string | null) {
+  const rows = await catalog(user);
+  return rows.find((r) => r.id === paid)?.data.blocks.length === 2;
+}
+test("paid projection, anonymous RLS and expert review guard", async () => {
+  process.env.PAYMENT_MODE = "mock";
+  await sql`insert into profiles(id,email) values(${uid},'one@example.org'),(${other},'two@example.org')`;
+  for (const id of [paid, free]) {
+    const title = id === paid ? "검증용 심화 기사" : "검증용 무료 기사";
+    await sql`insert into articles(id,title,category,status) values(${id},${title},'심리학','발행')`;
+    const data = {
+      id,
+      title,
+      category: "심리학",
+      refs: [],
+      blocks: [
+        { type: "문단", text: "공개 소개" },
+        {
+          type: "문단",
+          text: id === paid ? "secret-content-4829" : "읽기 테스트",
+        },
+      ],
+    };
+    if (id === paid) {
+      await sql`insert into content_access_policies values(${id},true,1,'전문가 검토')`;
+      await assert.rejects(
+        sql`insert into published(id,data) values(${id},${json(data)}::text::jsonb)`,
+        /전문가/,
+      );
+      await sql`insert into expert_reviews(article,version,reviewer,details) values(${id},1,'test fixture','mock')`;
+    }
+    await sql`insert into published(id,data) values(${id},${json(data)}::text::jsonb)`;
+  }
+  for (const role of ["anon", "authenticated"]) {
+    const rows = await sql.begin(async (t) => {
+      await t.unsafe("set local role " + role);
+      return await t`select id from published`;
+    });
+    assert.deepEqual(
+      rows.map((r) => r.id),
+      [free],
+    );
+    for (const table of [
+      "bookmarks",
+      "reading_history",
+      "orders",
+      "subscriptions",
+      "profiles",
+      "payments",
+      "article_versions",
+      "concepts",
+      "editorial_collections",
+    ])
+      await assert.rejects(
+        sql.begin(async (t) => {
+          await t.unsafe("set local role " + role);
+          await t.unsafe("select * from " + table);
+        }),
+        /permission denied/,
+      );
+  }
+  assert.equal(await allowed(null), false);
+  assert.equal(await allowed(uid), false);
+  await note(uid, free, "save");
+  await note(uid, free, "read", 1);
+  await assert.rejects(note(uid, paid, "read"));
+  assert.equal(
+    (await sql`select * from reading_history where user_id=${other}`).length,
+    0,
+  );
+});
+test("concept reuse, aliases, merge and curated order", async () => {
+  const base = {
+    name: "표본",
+    english: "Sample",
+    refs: "test",
+    field: "방법론",
+    definition: "test",
+    article: [paid, free],
+    aliases: "표집 대상",
+  };
+  await run({ ...base, id: aId, op: "concept" });
+  assert.equal((await sql`select * from concepts where approved`).length, 0);
+  await assert.rejects(
+    run({ ...base, id: bId, name: "중복", english: "sample", op: "concept" }),
+  );
+  await run({
+    ...base,
+    id: bId,
+    name: "모집단",
+    english: "Population",
+    aliases: "",
+    op: "concept",
+  });
+  await sql.begin((t) => merge(t, bId, aId));
+  assert.equal(
+    (await sql`select * from article_concepts where concept=${aId}`).length,
+    2,
+  );
+  await run({ ...base, id: aId, op: "conceptApprove" });
+  const issue = {
+    id: feature,
+    title: "테스트 특집",
+    kind: "주간",
+    paid: "on",
+    notes: "test",
+    reviewed: "on",
+    ["rank-" + free]: "2",
+    ["rank-" + paid]: "1",
+    concept: aId,
+  };
+  await run({ ...issue, op: "collection" });
+  assert.equal(
+    (await sql`select * from editorial_collections where approved`).length,
+    0,
+  );
+  await run({ ...issue, op: "collectionApprove" });
+  assert.deepEqual(
+    (await sql`select article from collection_articles order by position`).map(
+      (r) => r.article,
+    ),
+    [paid, free],
+  );
+});
+test("closed sales, tampering, duplicate events and full refund", async () => {
+  await run({
+    op: "product",
+    id: product,
+    kind: "특집",
+    name: "소장판",
+    scope: "웹",
+    article: [paid],
+    amount: "1700",
+    active: "on",
+  });
+  const [price] = await sql`select id from prices where product=${product}`;
+  await assert.rejects(beginOrder(uid, price.id));
+  await sql`update site_options set sales=true`;
+  process.env.PAYMENT_MODE = "live";
+  delete process.env.LIVE_CONTRACT;
+  await assert.rejects(beginOrder(uid, price.id));
+  process.env.PAYMENT_MODE = "mock";
+  const o = await beginOrder(uid, price.id);
+  const [db] = await sql`select * from orders where id=${o.id}`;
+  const response = mockReceipt(db);
+  await assert.rejects(settle("tamper", { ...response, amount: { total: 1 } }));
+  await assert.rejects(settle("tamper", { ...response, orderName: "Other" }));
+  await assert.rejects(complete(other, o.id));
+  await Promise.all([
+    settle("repeat", response),
+    settle("repeat", response),
+    settle("different", response),
+  ]);
+  assert.equal(
+    (await sql`select * from payments where order_id=${o.id}`).length,
+    1,
+  );
+  assert.equal(await allowed(uid), true);
+  assert.equal(await allowed(other), false);
+  await refund(o.id, "test");
+  await settle("late", response);
+  assert.equal(await allowed(uid), false);
+});
+test("membership renewal, cancellation, expiry, payment failure and separate grants", async () => {
+  await sql`update products set active=true where kind='구독'`;
+  const [price] =
+    await sql`select v.id from prices v join products p on p.id=v.product where p.kind='구독'`;
+  const o = await beginOrder(uid, price.id);
+  await complete(uid, o.id, "local");
+  assert.equal(await allowed(uid), true);
+  assert.equal(await allowed(other), false);
+  await sql`update subscriptions set expires=date_trunc('milliseconds',now()-interval '1 day')`;
+  assert.equal(await allowed(uid), false);
+  await renewDue();
+  assert.equal(await allowed(uid), true);
+  await sql`update subscriptions set status='해지 예정',billing_key=null`;
+  assert.equal(await allowed(uid), true);
+  await sql`update subscriptions set expires=now()-interval '1 day'`;
+  await renewDue();
+  assert.equal(await allowed(uid), false);
+  const fail = await beginOrder(uid, price.id);
+  await settle(
+    "fail",
+    mockReceipt(
+      (await sql`select * from orders where id=${fail.id}`)[0],
+      "FAILED",
+    ),
+  );
+  assert.equal(await allowed(uid), false);
+  const copy = await beginOrder(
+    uid,
+    (await sql`select id from prices where product=${product}`)[0].id,
+  );
+  await complete(uid, copy.id);
+  const monthly = await beginOrder(uid, price.id);
+  await complete(uid, monthly.id, "local");
+  await refund(monthly.id, "refund");
+  assert.equal(await allowed(uid), true);
+  await refund(copy.id, "refund");
+  assert.equal(await allowed(uid), false);
+});
+test("invalid webhook rejected by PortOne verification", async () => {
+  process.env.PAYMENT_MODE = "test";
+  process.env.PORTONE_WEBHOOK_SECRET =
+    "whsec_" + Buffer.from("mock-secret").toString("base64");
+  await assert.rejects(
+    webhook(
+      "{}",
+      new Headers({
+        "webhook-id": "fake",
+        "webhook-signature": "v1,bad",
+        "webhook-timestamp": String(Math.floor(Date.now() / 1000)),
+      }),
+    ),
+  );
+  process.env.PAYMENT_MODE = "mock";
+});
+test("concept, weekly and monthly planning stay private with review jobs and monthly limit", async () => {
+  await sql`update settings set data='{"enabled":true}'`;
+  const [a] = await sql`select * from articles where title='Revised'`;
+  await enqueue(10, 10, { article: a.id, kind: "개념" });
+  await advance({
+    name: "표본",
+    english: "Sample",
+    definition: "test",
+    field: "test",
+    refs: "test",
+    gaps: "test",
+    relation: "test",
+    ids: [],
+    aliases: [],
+  });
+  const refs = (await sql`select id from sources where pmid is not null`).map(
+    (s) => ({ id: s.id, location: "Results" }),
+  );
+  const chapter = {
+    title: "특집 초안",
+    category: "심리학",
+    blocks: [{ type: "문단", text: "test" }],
+    refs,
+  };
+  for (const kind of ["주간", "월간"]) {
+    await enqueue(11, 11, { kind, subject: "테스트" });
+    ai = {
+      title: kind,
+      comparison: "test",
+      next: "test",
+      intro: "test",
+      ids: [free],
+      concept_ids: [],
+      chapters: [chapter, { ...chapter, title: "새 질문" }],
+    };
+    await step();
+    const [r] =
+      await sql`select * from agent_runs order by created desc limit 1`;
+    assert.equal(r.status, "완료", r.error);
+    assert.equal(
+      (await sql`select * from pipeline_jobs where stage=6 and status='대기'`)
+        .length,
+      2,
+    );
+    await sql`update pipeline_jobs set status='테스트 종료' where stage=6`;
+  }
+  assert.equal((await sql`select * from collection_proposals`).length, 3);
+  assert.equal((await sql`select * from published`).length, 2);
+  await sql`update site_options set monthly=0`;
+  await assert.rejects(
+    reserve((await sql`select id from agent_runs limit 1`)[0].id, 0.1, 1),
+    /월간/,
+  );
+  await sql`update settings set data='{}'`;
+});
+
+import { createHmac } from "node:crypto";
+test("signed PortOne event uses server lookup, replay safety and environment isolation", async () => {
+  const old = global.fetch;
+  process.env.PAYMENT_MODE = "test";
+  process.env.PAYMENT_PROVIDER = "portone";
+  process.env.PORTONE_STORE = "test-store";
+  process.env.PORTONE_SECRET = "fake";
+  process.env.PORTONE_CHANNEL = "test-channel";
+  process.env.PORTONE_WEBHOOK_SECRET =
+    "whsec_" + Buffer.from("local-test-only").toString("base64");
+  try {
+    const [price] = await sql`select id from prices where product=${product}`;
+    const o = await beginOrder(uid, price.id);
+    const body = json({
+      type: "Transaction.Paid",
+      timestamp: new Date().toISOString(),
+      data: { storeId: "test-store", paymentId: o.id },
+    });
+    const ts = Math.floor(Date.now() / 1000);
+    const signature = createHmac("sha256", "local-test-only")
+      .update("synthetic." + ts + "." + body)
+      .digest("base64");
+    const headers = new Headers({
+      "webhook-id": "synthetic",
+      "webhook-signature": "v1," + signature,
+      "webhook-timestamp": String(ts),
+    });
+    global.fetch = async (url) => {
+      assert.equal(new URL(String(url)).pathname, "/payments/" + o.id);
+      return Response.json({
+        id: o.id,
+        customer: { id: uid },
+        amount: { total: o.amount },
+        orderName: o.name,
+        storeId: "test-store",
+        channel: { type: "TEST", key: "test-channel" },
+        transactionId: "mock-provider-id",
+        currency: "KRW",
+        status: "PAID",
+      });
+    };
+    await webhook(body, headers);
+    await webhook(body, headers);
+    assert.equal(await allowed(uid), true);
+    assert.equal(
+      (await sql`select * from payment_events where id='synthetic'`).length,
+      1,
+    );
+    process.env.PAYMENT_MODE = "live";
+    assert.equal(await allowed(uid), false);
+  } finally {
+    global.fetch = old;
+    process.env.PAYMENT_MODE = "mock";
+  }
+});
+
+import { cancelMembership } from "../lib/payments";
+test("KakaoPay direct checkout, state, amount, replay, refund, encrypted SID, renewal and cancellation", async () => {
+  const prev = global.fetch;
+  delete process.env.PAYMENT_PROVIDER;
+  process.env.PAYMENT_MODE = "test";
+  process.env.KAKAOPAY_TEST_SECRET = "kakao-test-only";
+  process.env.BILLING_VAULT_KEY = Buffer.alloc(32, 8).toString("base64");
+  const records = new Map<string, any>();
+  let state = "",
+    count = 0,
+    wrong = true,
+    inactive = false;
+  global.fetch = async (url, init) => {
+    const path = String(url).split("/payment/")[1];
+    const b = JSON.parse(String(init?.body));
+    assert.equal(
+      new Headers(init?.headers).get("Authorization"),
+      "SECRET_KEY kakao-test-only",
+    );
+    if (path === "ready" || path === "subscription") {
+      const tid = crypto.randomUUID();
+      const r = {
+        ...b,
+        tid,
+        amount: { total: b.total_amount },
+        status: "READY",
+        sid: b.cid === "TCSUBSCRIP" ? "fixture-sid" : undefined,
+      };
+      records.set(tid, r);
+      if (path === "ready") {
+        state = new URL(b.approval_url).searchParams.get("state")!;
+        return Response.json({
+          tid,
+          next_redirect_pc_url: "https://online-pay.kakao.com/pc",
+          next_redirect_mobile_url: "https://online-pay.kakao.com/mobile",
+        });
+      }
+      assert.equal(b.sid, "fixture-sid");
+      r.status = "SUCCESS_PAYMENT";
+      return Response.json(r);
+    }
+    if (path === "manage/subscription/inactive") {
+      inactive = true;
+      return Response.json({ sid: b.sid, status: "INACTIVE" });
+    }
+    const r = records.get(b.tid);
+    if (path === "approve") {
+      count++;
+      assert.equal(b.pg_token, "pg");
+      r.status = "SUCCESS_PAYMENT";
+      return Response.json(r);
+    }
+    if (path === "order")
+      return Response.json(wrong ? { ...r, amount: { total: 1 } } : r);
+    if (path === "cancel") {
+      r.status = "CANCEL_PAYMENT";
+      return Response.json(r);
+    }
+    throw Error("unexpected URL");
+  };
+  try {
+    const [price] = await sql`select id from prices where product=${product}`;
+    const o = await beginOrder(other, price.id);
+    assert.ok(o.kakao?.mobile.endsWith("/mobile"));
+    await assert.rejects(
+      complete(other, o.id, "pg", false, crypto.randomUUID()),
+    );
+    assert.equal(count, 0);
+    await assert.rejects(complete(other, o.id, "pg", false, state));
+    assert.equal(await allowed(other), false);
+    wrong = false;
+    await complete(other, o.id);
+    await complete(other, o.id, "pg", false, state);
+    assert.equal(count, 1);
+    assert.equal(await allowed(other), true);
+    await refund(o.id, "test");
+    assert.equal(await allowed(other), false);
+    const [monthly] =
+      await sql`select v.id from prices v join products p on p.id=v.product where p.kind='구독'`;
+    const bill = await beginOrder(other, monthly.id);
+    await complete(other, bill.id, "pg", false, state);
+    const [s] = await sql`select * from subscriptions where latest=${bill.id}`;
+    assert.notEqual(s.billing_key, "fixture-sid");
+    await sql`update subscriptions set expires=date_trunc('milliseconds',now()-interval '1 day') where latest=${bill.id}`;
+    await renewDue();
+    assert.equal(await allowed(other), true);
+    await cancelMembership(other);
+    assert.ok(inactive);
+    assert.equal(await allowed(other), true);
+    await sql`update subscriptions set expires=now()-interval '1 minute' where user_id=${other} and mode='test'`;
+    assert.equal(await allowed(other), false);
+  } finally {
+    global.fetch = prev;
+    process.env.PAYMENT_MODE = "mock";
+  }
+});

@@ -1,0 +1,33 @@
+name: Editorial worker
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: editorial
+  cancel-in-progress: false
+jobs:
+  process:
+    if: vars.WORKER_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: npm run worker
+        env:
+          DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          MODEL_RATES: ${{ vars.MODEL_RATES }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          UNPAYWALL_EMAIL: ${{ secrets.UNPAYWALL_EMAIL }}
+          X_ENABLED: ${{ vars.X_ENABLED }}
+          X_USER_TOKEN: ${{ secrets.X_USER_TOKEN }}
+          SEARCH_ENDPOINT: ${{ vars.SEARCH_ENDPOINT }}
+          SEARCH_TOKEN: ${{ secrets.SEARCH_TOKEN }}

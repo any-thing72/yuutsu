@@ -1,0 +1,9 @@
+import { webhook } from "../../../lib/payments";
+export async function POST(req: Request) {
+  try {
+    await webhook(await req.text(), req.headers);
+    return new Response(null, { status: 204 });
+  } catch {
+    return new Response("Rejected", { status: 400 });
+  }
+}

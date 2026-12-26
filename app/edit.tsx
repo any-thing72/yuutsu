@@ -1,0 +1,230 @@
+"use client";
+import { useState } from "react";
+import { Block, kinds } from "../lib/model";
+import { act } from "./actions";
+import { ArrowUp, ArrowDown, Trash2 } from "lucide-react";
+type Draft = {
+  title: string;
+  category: string;
+  cover?: string | null;
+  blocks: Block[];
+  refs: { id: string; location: string }[];
+};
+export function Edit({
+  data,
+  id,
+  v,
+  categories,
+  sources,
+}: {
+  data: Draft;
+  id: string;
+  v: number;
+  categories: string[];
+  sources: { id: string; title: string }[];
+}) {
+  const [d, set] = useState(data);
+  function move(i: number, n: number) {
+    const blocks = d.blocks.slice();
+    const [b] = blocks.splice(i, 1);
+    if (n) blocks.splice(i + n, 0, b);
+    set({ ...d, blocks });
+  }
+  const patch = (i: number, p: Partial<Block>) =>
+    set({
+      ...d,
+      blocks: d.blocks.map((b, j) => (i === j ? { ...b, ...p } : b)),
+    });
+  return (
+    <form action={act} className="stack">
+      <input type="hidden" name="draft" value={JSON.stringify(d)} />
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="version" value={v} />
+      <input type="hidden" name="back" value={"/admin/edit/" + (id || "new")} />
+      <label>
+        제목
+        <input
+          required
+          value={d.title}
+          onChange={(e) => set({ ...d, title: e.target.value })}
+        />
+      </label>
+      <div className="bar">
+        <select
+          aria-label="카테고리"
+          value={d.category}
+          onChange={(e) => set({ ...d, category: e.target.value })}
+        >
+          {categories.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+        <select
+          aria-label="대표 삽화"
+          value={d.cover || ""}
+          onChange={(e) => set({ ...d, cover: e.target.value || null })}
+        >
+          <option value="">삽화 없음</option>
+          {["두 얼굴", "빈 의자", "산과 사람", "목련"].map((n, i) => (
+            <option key={i} value={"/print-" + i + ".webp"}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </div>
+      {d.blocks.map((b, i) => (
+        <div key={i}>
+          <div className="bar">
+            <select
+              aria-label="블록 유형"
+              value={b.type}
+              onChange={(e) =>
+                patch(i, { type: e.target.value as Block["type"] })
+              }
+            >
+              {kinds.map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-label="위로"
+              disabled={!i}
+              onClick={() => move(i, -1)}
+            >
+              <ArrowUp size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="아래로"
+              disabled={i === d.blocks.length - 1}
+              onClick={() => move(i, 1)}
+            >
+              <ArrowDown size={16} />
+            </button>
+            <button type="button" aria-label="삭제" onClick={() => move(i, 0)}>
+              <Trash2 size={16} />
+            </button>
+          </div>
+          <textarea
+            aria-label={b.type}
+            required
+            rows={Math.min(15, Math.max(2, Math.ceil(b.text.length / 30)))}
+            value={b.text}
+            placeholder={
+              b.type === "이미지"
+                ? "/print-0.webp"
+                : ["차트", "표", "비교"].includes(b.type)
+                  ? "행마다 항목|값"
+                  : b.type === "과정도"
+                    ? "한 줄에 한 단계"
+                    : ["인터랙티브", "연구 시각화", "개념도"].includes(b.type)
+                      ? "한 줄에 항목|값과 단위|상세 설명"
+                      : b.type
+            }
+            onChange={(e) => patch(i, { text: e.target.value })}
+          />
+          {[
+            "이미지",
+            "차트",
+            "비교",
+            "표",
+            "과정도",
+            "개념도",
+            "연구 시각화",
+            "인터랙티브",
+          ].includes(b.type) && (
+            <input
+              required={b.type === "차트"}
+              placeholder="그림 출처 또는 원문 위치"
+              value={b.source || ""}
+              onChange={(e) => patch(i, { source: e.target.value })}
+            />
+          )}
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() =>
+          set({ ...d, blocks: [...d.blocks, { type: "문단", text: "" }] })
+        }
+      >
+        블록 추가
+      </button>
+      <strong>참고문헌</strong>
+      {d.refs.map((r, i) => (
+        <div key={r.id}>
+          {sources.find((s) => s.id === r.id)?.title}
+          <input
+            required
+            placeholder="근거 위치"
+            value={r.location}
+            onChange={(e) =>
+              set({
+                ...d,
+                refs: d.refs.map((x, j) =>
+                  i === j ? { ...x, location: e.target.value } : x,
+                ),
+              })
+            }
+          />
+          <button
+            type="button"
+            onClick={() => set({ ...d, refs: d.refs.filter((x) => x !== r) })}
+          >
+            제외
+          </button>
+        </div>
+      ))}
+      <select
+        aria-label="참고문헌 추가"
+        value=""
+        onChange={(e) =>
+          set({ ...d, refs: [...d.refs, { id: e.target.value, location: "" }] })
+        }
+      >
+        <option value="" disabled>
+          참고문헌 추가
+        </option>
+        {sources
+          .filter((s) => !d.refs.some((r) => r.id === s.id))
+          .map((s) => (
+            <option value={s.id} key={s.id}>
+              {s.title}
+            </option>
+          ))}
+      </select>
+      <button
+        className="primary"
+        name="op"
+        value="save"
+        disabled={!d.refs.length || !d.blocks.length}
+      >
+        저장 후 재검증
+      </button>
+      {id && (
+        <small>
+          저장하면 기존 승인과 예약이 취소되고 공개 중인 기사는 내려갑니다.
+        </small>
+      )}
+    </form>
+  );
+}
+export function Copy({ value }: { value: string }) {
+  const [label, set] = useState("복사");
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          set("복사됨");
+        } catch {
+          set("직접 선택해 복사하세요");
+        }
+      }}
+    >
+      {label}
+    </button>
+  );
+}

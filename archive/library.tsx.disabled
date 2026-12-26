@@ -1,0 +1,329 @@
+import Link from "next/link";
+import { sql } from "../lib/db";
+import { Article } from "../lib/model";
+import { billingMode } from "../lib/members";
+import { offers, provider } from "../lib/payments";
+import { readerAction } from "./member-actions";
+import { Pay, PaymentReturn } from "./reading";
+import { notFound } from "next/navigation";
+const won = (n: number) => n.toLocaleString("ko") + "원";
+const day = (d: Date) => d.toLocaleDateString("ko", { timeZone: "Asia/Seoul" });
+export async function Shop({ uid, id }: { uid: string | null; id?: string }) {
+  const items = (await offers(uid)).filter(
+    (x) => !id || x.kind === "구독" || x.articles.includes(id),
+  );
+  return (
+    <div>
+      {items.map((x) => (
+        <section key={x.id}>
+          <h2>{x.name}</h2>
+          <p>{x.scope}</p>
+          <p>
+            {x.kind === "구독" ? "매월 " : ""}
+            {won(x.amount)}
+          </p>
+          {x.kind === "구독" && (
+            <small>
+              해지 전까지 매월 자동 결제됩니다. 해지 후에도 이용 기간이 끝날
+              때까지 읽을 수 있습니다.
+            </small>
+          )}
+          <div className="my-4">
+            {uid ? (
+              <Pay
+                price={x.price}
+                bill={x.kind === "구독"}
+                mode={billingMode()}
+                kakao={provider() === "kakaopay"}
+              />
+            ) : (
+              <Link prefetch={false} href="/account">
+                로그인 후 이용
+              </Link>
+            )}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+export async function Library({
+  uid,
+  page,
+  id,
+  all,
+  q,
+}: {
+  uid: string | null;
+  page: string;
+  id?: string;
+  all: Article[];
+  q: Record<string, string>;
+}) {
+  if (page === "checkout")
+    return (
+      <article>
+        <PaymentReturn />
+        <Link prefetch={false} href="/account">
+          내 계정
+        </Link>
+      </article>
+    );
+  if (page === "account") {
+    const message = q.message && <p>{q.message}</p>;
+    if (!uid)
+      return (
+        <div className="desk login">
+          <h1>독자 로그인</h1>
+          {message}
+          <form className="stack" action={readerAction}>
+            <label>
+              이메일
+              <input required type="email" name="email" autoComplete="email" />
+            </label>
+            <label>
+              비밀번호 (10자 이상)
+              <input name="password" type="password" required minLength={10} />
+            </label>
+            <button className="primary" name="op" value="login">
+              로그인
+            </button>
+            <button name="op" value="join">
+              무료 회원가입
+            </button>
+          </form>
+        </div>
+      );
+    const [user] = await sql`select email from profiles where id=${uid}`;
+    const [sub] =
+      await sql`select s.expires,s.status,p.amount,s.expires>now() valid from subscriptions s join prices p on s.price=p.id where user_id=${uid} and mode=${billingMode()}`;
+    const history =
+      await sql`select * from reading_history where user_id=${uid} order by visited desc limit 60`;
+    const saved =
+      await sql`select * from bookmarks where user_id=${uid} order by saved desc`;
+    const orders =
+      await sql`select id,created,name,articles,amount,status,mode,error,recurring from orders where user_id=${uid} and mode=${billingMode()} order by created desc`;
+    const list = (items: Record<string, any>[], recent = false) =>
+      items.map((i) => {
+        const a = all.find((a) => a.id === i.article);
+        return a ? (
+          <div key={a.id} className="bar">
+            <Link
+              prefetch={false}
+              className="grow"
+              href={"/article/" + a.id + (recent ? "?resume=1" : "")}
+            >
+              {a.title}
+            </Link>
+            <form action={readerAction}>
+              <input type="hidden" name="id" value={a.id} />
+              <button name="op" value={recent ? "delete" : "remove"}>
+                {recent ? "기록 삭제" : "북마크 해제"}
+              </button>
+            </form>
+          </div>
+        ) : null;
+      });
+    return (
+      <div className="desk shelf">
+        <h1>내 서재</h1>
+        {message}
+        <form className="bar" action={readerAction}>
+          {user?.email}
+          <button name="op" value="logout">
+            로그아웃
+          </button>
+        </form>
+        <section>
+          <h2>최근 읽은 기사</h2>
+          {history.length ? list(history, true) : "아직 읽은 기사가 없습니다."}
+        </section>
+        <section>
+          <h2>북마크</h2>
+          {saved.length ? list(saved) : "저장한 기사가 없습니다."}
+        </section>
+        <section>
+          <h2>내 구독</h2>
+          {sub ? (
+            <>
+              <p>
+                {!sub.valid && sub.status === "구독 중"
+                  ? "기간 종료"
+                  : sub.status}{" "}
+                · {day(sub.expires)}까지 · 월 {won(sub.amount)}
+              </p>
+              {sub.status === "구독 중" && sub.valid && (
+                <form action={readerAction}>
+                  <button name="op" value="cancel">
+                    다음 달부터 해지
+                  </button>
+                </form>
+              )}
+            </>
+          ) : (
+            <p>무료 회원</p>
+          )}
+        </section>
+        <section>
+          <h2>구매한 콘텐츠</h2>
+          {orders
+            .filter((o) => !o.recurring && o.status === "결제 완료")
+            .map((o) => (
+              <div key={o.id}>
+                <b>{o.name}</b>
+                {all
+                  .filter((a) => o.articles.includes(a.id))
+                  .map((a) => (
+                    <Link
+                      prefetch={false}
+                      className="row"
+                      key={a.id}
+                      href={"/article/" + a.id}
+                    >
+                      {a.title}
+                    </Link>
+                  ))}
+              </div>
+            ))}
+        </section>
+        <Shop uid={uid} />
+        <h2>결제 내역</h2>
+        {orders.map((o) => (
+          <section key={o.id}>
+            {day(o.created)}　{o.name}　{won(o.amount)}　{o.status}
+            {o.error && <p>{o.error}</p>}
+            {o.mode !== "mock" && ["대기", "처리 중"].includes(o.status) && (
+              <form action={readerAction}>
+                <input name="id" type="hidden" value={o.id} />
+                <button name="op" value="recheck">
+                  결제 다시 확인
+                </button>
+              </form>
+            )}
+          </section>
+        ))}
+      </div>
+    );
+  }
+  const concepts = page === "concepts";
+  const rows = concepts
+    ? await sql`select *,name title,definition intro from concepts where approved order by name`
+    : await sql`select * from editorial_collections where approved and (kind='월간')=${page === "books"} order by updated desc`;
+  const path = "/" + page + "/";
+  if (!id)
+    return (
+      <div className="shelf">
+        <h1 className="pageTitle">
+          {concepts
+            ? "학술 개념 사전"
+            : page === "books"
+              ? "월간 교양서"
+              : "기획 특집"}
+        </h1>
+        {!rows.length && <p>아직 공개된 글이 없습니다.</p>}
+        {rows.map((r) => (
+          <Link prefetch={false} key={r.id} className="row" href={path + r.id}>
+            <h3>{r.title}</h3>
+            <span>
+              {r.paid ? "유료 · " : ""}
+              {r.intro}
+            </span>
+          </Link>
+        ))}
+      </div>
+    );
+  const r = rows.find((r) => r.id === id);
+  if (!r) notFound();
+  const links = concepts
+    ? await sql`select article from article_concepts where concept=${id}`
+    : await sql`select article from collection_articles where collection=${id} order by position`;
+  const related = concepts
+    ? await sql`select c.*,relation from concept_relations r join concepts c on c.id=r.target where origin=${id} and approved`
+    : await sql`select c.* from collection_concepts r join concepts c on c.id=r.concept where collection=${id} and approved`;
+  return (
+    <article>
+      <small>
+        {r.english || r.kind} {r.field} {r.paid ? " · 유료" : ""}
+      </small>
+      <h1>{r.title}</h1>
+      <p>{r.intro}</p>
+      {concepts && (
+        <small>
+          {(
+            await sql`select display from concept_aliases where concept=${id} and display not in (${r.name},${r.english})`
+          )
+            .map((x) => x.display)
+            .join(", ")}
+        </small>
+      )}
+      {links.length > 0 && <h2>{concepts ? "관련 기사" : "수록 기사"}</h2>}
+      {links.map((l) => {
+        const a = all.find((a) => a.id === l.article);
+        return (
+          a && (
+            <Link
+              prefetch={false}
+              className="row"
+              key={a.id}
+              href={"/article/" + a.id}
+            >
+              {a.title}
+              {a.locked ? " · 유료" : ""}
+            </Link>
+          )
+        );
+      })}
+      {related.length > 0 && <h2>관련 개념</h2>}
+      {related.map((x) => (
+        <Link
+          prefetch={false}
+          className="row"
+          key={x.id}
+          href={"/concepts/" + x.id}
+        >
+          {x.name}　{x.relation}
+        </Link>
+      ))}
+      {r.refs && <div className="refs">참고문헌　{r.refs}</div>}
+    </article>
+  );
+}
+export async function Connections({ id }: { id: string }) {
+  if (id.startsWith("reading-")) return null;
+  const concepts =
+    await sql`select c.* from article_concepts r join concepts c on r.concept=c.id where article=${id} and approved`;
+  const collections =
+    await sql`select c.* from collection_articles r join editorial_collections c on r.collection=c.id where article=${id} and approved`;
+  const [review] =
+    await sql`select e.* from expert_reviews e join articles a on e.article=a.id and e.version=a.version where a.id=${id}`;
+  const fixes =
+    await sql`select notice,created from correction_records where article=${id} order by created desc`;
+  return (
+    <div className="connections">
+      {concepts.map((x) => (
+        <Link prefetch={false} key={x.id} href={"/concepts/" + x.id}>
+          {x.name}
+        </Link>
+      ))}
+      {collections.map((x) => (
+        <Link
+          prefetch={false}
+          key={x.id}
+          href={(x.kind === "월간" ? "/books/" : "/features/") + x.id}
+        >
+          {x.title}
+        </Link>
+      ))}
+      {review && (
+        <p>
+          전문가 감수　{review.reviewer}　{review.details}
+        </p>
+      )}
+      {fixes.map((f) => (
+        <p key={String(f.created)}>
+          정정　{day(f.created)}　{f.notice}
+        </p>
+      ))}
+    </div>
+  );
+}

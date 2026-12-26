@@ -1,0 +1,56 @@
+{
+  "PHQ": {
+    "title": "HL7 US Core · PHQ-9 Example",
+    "url": "https://github.com/HL7/US-Core/blob/ed8828f345932e4fe4386b564721d63b25f2412f/input/examples/Questionnaire-phq-9-example.json",
+    "location": "수면 문항과 응답 범주",
+    "extract": "Trouble falling or staying asleep, or sleeping too much in last 2 weeks […] Several days […] More than half the days […] Nearly every day"
+  },
+  "SCORE": {
+    "title": "W. Revelle · psych, scoreItems",
+    "url": "https://github.com/cran/psych/blob/f0e9e6f5beeaf5206c2b846f45a94edabb294d76/man/score.items.Rd",
+    "location": "Description · 점수 합산과 문항 방향",
+    "extract": "find the sum scores or average scores for each person and each scale […] Negatively keyed items will be reverse scored."
+  },
+  "FA": {
+    "title": "W. Revelle · psych, fa",
+    "url": "https://github.com/cran/psych/blob/f0e9e6f5beeaf5206c2b846f45a94edabb294d76/man/fa.Rd",
+    "location": "Details · 탐색적 요인분석",
+    "extract": "Factor analysis is an attempt to approximate a correlation or covariance matrix with one of lesser rank."
+  },
+  "ALPHA": {
+    "title": "W. Revelle · psych, alpha",
+    "url": "https://github.com/cran/psych/blob/f0e9e6f5beeaf5206c2b846f45a94edabb294d76/man/alpha.Rd",
+    "location": "Details · 내적 일관성과 척도 구조",
+    "extract": "Alpha is one of several estimates of the internal consistency reliability of a test. […] if the test has any microstructure"
+  },
+  "P": {
+    "title": "OpenIntro · Introduction to Modern Statistics",
+    "url": "https://github.com/openintrostat/ims/blob/123c124a7e581a5227709608bda2f79a5b7df9ad/foundations-randomization.qmd",
+    "location": "P-value 정의",
+    "extract": "the probability of observing data at least as favorable to the alternative hypothesis as our current dataset, if the null hypothesis were true."
+  },
+  "POWER": {
+    "title": "OpenIntro · Introduction to Modern Statistics",
+    "url": "https://github.com/openintrostat/ims/blob/123c124a7e581a5227709608bda2f79a5b7df9ad/foundations-errors.qmd",
+    "location": "Power · 표본 크기와 검정력",
+    "extract": "How easy it is to detect the effect depends on both how big the effect is […] the power of the test is increased when larger sample sizes are taken."
+  },
+  "DESIGN": {
+    "title": "OpenIntro · Introduction to Modern Statistics",
+    "url": "https://github.com/openintrostat/ims/blob/123c124a7e581a5227709608bda2f79a5b7df9ad/data-design.qmd",
+    "location": "Study design · Sampling, confounding",
+    "extract": "Even when people are picked at random, e.g., for surveys, caution must be exercised […] drawing cause-and-effect conclusions is difficult in an observational study because of the ever-present possibility of confounding variables."
+  },
+  "NH": {
+    "title": "NHANES 2009–2012 data · 변수 설명서",
+    "url": "https://github.com/cran/NHANES/blob/105a4cfb64514937462db86293f0dac78860f004/man/NHANES.Rd",
+    "location": "Details, DaysMentHlthBad, Depressed",
+    "extract": "non-institutionalized civilian resident […] good out of the past 30 days. Reported for participants aged 12 years or older. […] depressed or hopeless. Reported for participants aged 18 years or older."
+  },
+  "WGM": {
+    "title": "Our World in Data · Wellcome Global Monitor",
+    "url": "https://github.com/owid/etl/blob/67bf578f48987b9694a724e28c98f9ebb61c4f28/etl/steps/data/garden/health/2023-04-18/wgm_mental_health.meta.yml",
+    "location": "Share · Data weighting",
+    "extract": "used to minimize bias in survey estimates and is intended to be used to generate nationally representative estimates within a country."
+  }
+}
