@@ -1,3 +1,4 @@
+import { outputFormat } from "./output-format";
 import { proposal as plan } from "./planning";
 import OpenAI from "openai";
 import { z } from "zod";
@@ -46,10 +47,10 @@ const articleFormat =
 const prompts = [
   "",
   "",
-  '본문이 있는 출처 중 공통된 질문에 답할 수 있는 서로 다른 2~3개의 자료를 선택하고 ids에 정확히 복사하라. 치료나 진단 대신 자료와 연관된 일상 경험, 개념과 연구방법의 차이에 주목하라. 기존 개념 지도의 공백과 편집장 평가를 고려하되 독립 주제도 허용한다. 흔한 조언과 상식을 피하고 관심 분야에 맞는 낯선 질문 하나를 제안. {"question":"","knowledge":"핵심 지식","value":"독자 가치","difference":"차별점","search":"추가 연구용 영문 PubMed 검색식","ids":["관련 자료 UUID"]}',
-  '기발행 및 제작 중 제목과 비교. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
+  '본문이 있는 출처 중 공통된 질문에 답할 수 있는 서로 다른 2~3개의 자료를 선택하고 ids에 정확히 복사하라. 치료나 진단 대신 자료와 연관된 일상 경험, 개념과 연구방법의 차이에 주목하라. 편집자의 평가와 기존 기록은 내부 참고용이다. 질문은 한글 45자 이내로 일상의 구체적인 현상 한 가지에만 집중한다. 여러 요인의 나열, 연구 전반의 요약, 기획 용어 금지. 흥미로운 측정 방법 한 가지 또는 상반된 두 관찰을 우선한다. knowledge에는 선택한 자료 두세 편으로 확인한 핵심만 두 문장으로 쓴다. 흔한 조언과 상식을 피하고 관심 분야에 맞는 낯선 질문 하나를 제안. {"question":"","knowledge":"핵심 지식","value":"독자 가치","difference":"차별점","search":"추가 연구용 영문 PubMed 검색식","ids":["관련 자료 UUID"]}',
+  '기발행 및 제작 중 제목과 비교. web이 비어 있으면 외부 콘텐츠와의 차별성을 확인했다고 쓰지 마라. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
   '문헌고찰과 메타분석, 대조군 연구를 우선하되 상충하는 결과 포함. 각 출처의 표본, 설계, 효과크기와 불확실성, 일반화 한계, 상관과 인과, 일치와 불일치, 근거 위치를 검토. {"analysis":"자료별 심층 분석","sufficient":true,"limitations":"한계"}',
-  "하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 번역이나 초록 요약 금지. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 서로 다른 출처의 실제 UUID를 2개 이상 복사하라. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
+  "하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 번역이나 초록 요약 금지. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 서로 다른 출처의 실제 UUID를 2개 이상 복사하라. 서로 다른 표본의 결과를 혼동하지 않는다. 제목은 질문 하나, 문단은 1~3문장씩. 논문 UUID는 본문에 쓰지 않는다. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
     articleFormat,
   '첫 문단부터 사례와 본론으로 시작. 한 문장 한 주장, 문단당 1~3문장, 전문용어 첫 등장에 설명. 번역투, 군더더기, 반복 결론과 독자 지시 제거. 수치와 한계, 인용을 보존. 제목, 첫 문단, 난이도, 삭제 후보, 시각화, 새 지식, 분량을 검토하며 피드백 반영. {"review":"검토 의견","article":' +
     articleFormat +
@@ -157,7 +158,7 @@ async function generate(
     instructions,
     max_output_tokens: cfg.tokens,
     store: false,
-    text: { format: { type: "json_object" } },
+    text: { format: outputFormat(stage) },
   });
   if (response.usage)
     await sql`update agent_runs set usage_cost=${price(response.usage.input_tokens, response.usage.output_tokens)},cost=${price(response.usage.input_tokens, response.usage.output_tokens)} where id=${run}`;

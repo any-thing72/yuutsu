@@ -1166,3 +1166,23 @@ test("body extraction includes captions, tables and standalone paragraphs", asyn
   for (const s of ["Before", "Main", "Caption", "N | 12"])
     assert.ok(text.includes(s));
 });
+
+test("scheduled collection releases unique queue slot on both success and failure", async () => {
+  try {
+    for (const success of [false, true]) {
+      ok = success;
+      await enqueue(0, 1, { draftAfterCollection: true });
+      await step();
+      if (success) await step();
+      const pending =
+        await sql`select stage,until_stage,context from pipeline_jobs where status='대기'`;
+      assert.equal(pending.length, 1);
+      assert.equal(pending[0].stage, 2);
+      assert.equal(pending[0].until_stage, 8);
+      assert.equal(pending[0].context.library, true);
+      await sql`update pipeline_jobs set status='테스트 종료' where status='대기'`;
+    }
+  } finally {
+    ok = true;
+  }
+});

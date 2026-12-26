@@ -1,0 +1,59 @@
+import { z } from "zod";
+import { zodTextFormat } from "openai/helpers/zod";
+const str = z.string(),
+  bool = z.boolean();
+const article = z.object({
+  title: str,
+  category: str,
+  blocks: z.array(
+    z.object({ type: z.enum(["문단", "정의", "소제목"]), text: str }),
+  ),
+  refs: z.array(z.object({ id: str, location: str })),
+});
+const forms: Record<number, z.ZodObject> = {
+  2: z.object({
+    question: str,
+    knowledge: str,
+    value: str,
+    difference: str,
+    search: str,
+    ids: z.array(str),
+  }),
+  3: z.object({
+    ratings: z.array(z.number()),
+    fatal: bool,
+    duplicate: bool,
+    reason: str,
+  }),
+  4: z.object({ analysis: str, limitations: str, sufficient: bool }),
+  5: article,
+  6: z.object({ review: str, article }),
+  7: z.object({
+    reason: str,
+    visual: z.object({ type: z.enum(["비교", "목록"]), text: str }).nullable(),
+  }),
+  8: z.object({
+    sensitive: bool,
+    help: bool,
+    readability: str,
+    reason: str,
+    claims: z.array(
+      z.object({
+        sentence: str,
+        id: str,
+        location: str,
+        quote: str,
+        supported: bool,
+      }),
+    ),
+    issues: z.array(
+      z.object({ sentence: str, reason: str, evidence: str, suggestion: str }),
+    ),
+    pass: bool,
+  }),
+};
+export function outputFormat(stage: number) {
+  return forms[stage]
+    ? zodTextFormat(forms[stage], "editorial_" + stage)
+    : { type: "json_object" as const };
+}
