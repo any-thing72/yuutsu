@@ -18,6 +18,17 @@ async function get(url: string, xml = false) {
   if (!r.ok) throw Error(host + " HTTP " + r.status);
   return xml ? r.text() : r.json();
 }
+// A missing optional record does not imply permission to reuse the article.
+async function optionalRecord(url: string, warnings: string[], xml = false) {
+  try {
+    return await get(url, xml);
+  } catch (error) {
+    if (!(error instanceof Error) || !/ HTTP (404|410)$/.test(error.message))
+      throw error;
+    warnings.push(error.message);
+    return null;
+  }
+}
 export async function collect(query: string, limit: number) {
   const term = encodeURIComponent(query);
   const pm = await get(
@@ -140,16 +151,18 @@ export async function acquire(id: string) {
   if (s.metadata.upload) return;
   let rights = String(s.metadata.license || "미확인").toLowerCase(),
     url = null;
+  const warnings: string[] = [];
   const email = process.env.UNPAYWALL_EMAIL;
   if (email && s.doi) {
-    const u = await get(
+    const u = await optionalRecord(
       "https://api.unpaywall.org/v2/" +
         encodeURI(s.doi) +
         "?email=" +
         encodeURIComponent(email),
+      warnings,
     );
-    url = u.best_oa_location?.url || null;
-    await sql`update sources set metadata=metadata||${json({ oaUrl: url, oaLicense: u.best_oa_location?.license })}::text::jsonb where id=${id}`;
+    url = u?.best_oa_location?.url || null;
+    await sql`update sources set metadata=metadata||${json({ oaUrl: url, oaLicense: u?.best_oa_location?.license })}::text::jsonb where id=${id}`;
   }
   let parts: ReturnType<typeof sections> = [],
     access = s.metadata.abstract ? "초록만 확보" : "원문 접근 불가";
@@ -159,35 +172,72 @@ export async function acquire(id: string) {
     /^cc[- ]?(by|0)$/.test(rights) &&
     !s.metadata.flagged
   ) {
-    const oa = cheerio.load(
-      await get(
-        "https://www.ncbi.nlm.nih.gov/pmc/utils/oa/oa.fcgi?id=" +
-          encodeURIComponent(s.pmcid),
-        true,
-      ),
-      { xml: true },
+    const oaXml = await optionalRecord(
+      "https://www.ncbi.nlm.nih.gov/pmc/utils/oa/oa.fcgi?id=" +
+        encodeURIComponent(s.pmcid),
+      warnings,
+      true,
     );
-    const record = oa("record").first();
+    const record = cheerio
+      .load(oaXml ?? "", { xml: true })("record")
+      .first();
     const retracted = record.attr("retracted") === "yes";
-    if (retracted) {
+    const flagSource = async () => {
       await sql.begin(async (t) => {
         await invalidateReferences(t, id);
         await t`update sources set metadata=metadata||'{"flagged":true}'::jsonb where id=${id}`;
       });
-    }
+    };
+    if (retracted) await flagSource();
     if (
       !retracted &&
-      record.attr("id") === s.pmcid &&
-      /^cc[- ]?(by|0)$/i.test(record.attr("license") || "")
+      (oaXml === null ||
+        (record.attr("id") === s.pmcid &&
+          /^cc[- ]?(by|0)$/i.test(record.attr("license") || "")))
     ) {
-      const xml = await get(europe + s.pmcid + "/fullTextXML", true);
+      const xml =
+        (await optionalRecord(
+          europe + encodeURIComponent(s.pmcid) + "/fullTextXML",
+          warnings,
+          true,
+        )) ?? "";
       const $ = cheerio.load(xml, { xml: true });
-      const license = $("license").attr("xlink:href") || "";
+      const article = $("article").first();
+      const meta = article.children("front").children("article-meta");
+      const pmc = meta
+        .find(
+          'article-id[pub-id-type="pmc"],article-id[pub-id-type="pmcid"],article-id[pub-id-type="pmcaid"]',
+        )
+        .first()
+        .text()
+        .trim();
+      const matches =
+        pmc && pmc.replace(/^PMC/i, "") === s.pmcid.replace(/^PMC/i, "");
+      const flagged =
+        /retract|correction|concern/i.test(
+          article.attr("article-type") || "",
+        ) ||
+        meta
+          .find("related-article")
+          .toArray()
+          .some((el) =>
+            /retract|correction|concern/i.test(
+              $(el).attr("related-article-type") || "",
+            ),
+          );
+      if (flagged && matches) await flagSource();
+      const license =
+        (oaXml === null
+          ? meta.find("permissions > license")
+          : $("license")
+        ).attr("xlink:href") || "";
       if (
         /^https?:\/\/creativecommons\.org\/(licenses\/by|publicdomain\/zero)\//i.test(
           license,
         ) &&
-        $("body").length
+        !flagged &&
+        (oaXml !== null || matches) &&
+        article.children("body").length
       ) {
         rights = license;
         parts = markup(xml, true);
@@ -206,7 +256,7 @@ export async function acquire(id: string) {
     if (prior) await invalidateReferences(t, id);
     await t`insert into source_documents(source_id,access,sections,rights) values(${id},${access},${json(parts)}::text::jsonb,${rights}) on conflict(source_id) do update set access=excluded.access,sections=excluded.sections,rights=excluded.rights,acquired=now()`;
   });
-  return { id, access, rights, url };
+  return { id, access, rights, url, warnings };
 }
 export async function extract(bytes: Uint8Array, ext: string) {
   const decode = (b: Uint8Array) => new TextDecoder().decode(b);

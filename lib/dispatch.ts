@@ -113,10 +113,16 @@ export async function tick(xOnly = false) {
         }
       });
     await pendingPackages();
+    const failed: number[] = [];
     for (let i = 0; i < 32; i++) {
       while (await dispatch()) {}
-      if (!(await step())) break;
+      if (!(await step((stage) => failed.push(stage)))) break;
     }
+    if (failed.length)
+      throw Error(
+        "편집국 실행 기록에서 실패 원인을 확인하세요. 단계 " +
+          failed.join(", "),
+      );
   } finally {
     await lock`select pg_advisory_unlock(24992)`;
     lock.release();

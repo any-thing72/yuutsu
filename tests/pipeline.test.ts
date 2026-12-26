@@ -1019,3 +1019,39 @@ test("X OAuth PKCE, encrypted storage, disabled dispatch and concurrent refresh"
     process.env = env;
   }
 });
+
+test("PMC 404 checks Europe PMC identity, rights and notices before using text", async () => {
+  const original = global.fetch;
+  try {
+    const id = await remember({
+      title: "fallback",
+      pmcid: "PMC987",
+      abstractText: "abstract",
+      license: "cc by",
+      isOpenAccess: "Y",
+    });
+    const full = xml
+      .replace(
+        "<article>",
+        "<article><front><article-meta><article-id pub-id-type='pmc'>987</article-id><permissions>",
+      )
+      .replace("<body>", "</permissions></article-meta></front><body>");
+    for (const doc of [
+      null,
+      full.replace("987", "888"),
+      full.replace("by/", "by-nc/"),
+      full,
+      full.replace("<article>", "<article article-type='retraction'>"),
+    ]) {
+      global.fetch = async (url) =>
+        String(url).includes("oa.fcgi") || !doc
+          ? new Response(null, { status: 404 })
+          : new Response(doc);
+      const result = await acquire(id);
+      assert.equal(result?.access, doc === full ? "전문 확보" : "초록만 확보");
+      assert.match(result!.warnings[0], /404/);
+    }
+  } finally {
+    global.fetch = original;
+  }
+});

@@ -577,7 +577,7 @@ async function execute(stage: number, c: Context, run: string, cfg: Config) {
     },
   };
 }
-export async function step() {
+export async function step(onFailure?: (stage: number) => void) {
   const cfg = await settings();
   const [job] =
     await sql`update pipeline_jobs set status='실행 중',updated=now() where id=(select id from pipeline_jobs where status='대기' order by created limit 1 for update skip locked) returning *`;
@@ -597,6 +597,7 @@ export async function step() {
     const error = failure(e);
     await sql`update agent_runs set status='실패',error=${error} where id=${run.id}`;
     await sql`update pipeline_jobs set status='실패',error=${error},updated=now() where id=${job.id}`;
+    onFailure?.(job.stage);
   }
   return true;
 }
