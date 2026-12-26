@@ -627,7 +627,7 @@ article a.row:hover {
 .split
   > form[data-edited="true"]
   ~ aside
-  button:is([value="approve"], [value="publish"]) {
+  button:is([value="approve"], [value="manualApprove"], [value="publish"]) {
   display: none;
 }
 .split > form[data-edited="true"] ~ aside .unsaved {

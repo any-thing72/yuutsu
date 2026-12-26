@@ -195,8 +195,18 @@ export function Edit({
             </option>
           ))}
       </select>
+      {id && (
+        <button
+          className="primary"
+          name="op"
+          value="manualSave"
+          disabled={!dirty || !d.refs.length || !d.blocks.length}
+        >
+          AI 재검증 없이 저장
+        </button>
+      )}
       <button
-        className="primary"
+        className={id ? "" : "primary"}
         name="op"
         value="save"
         disabled={!d.refs.length || !d.blocks.length || (!!id && !dirty)}

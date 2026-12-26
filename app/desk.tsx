@@ -1,3 +1,4 @@
+import { manualEligible } from "../lib/editor";
 import { SettingsForm } from "./settings-form";
 import { DeskLink } from "./desk-link";
 import { XDesk } from "./x-desk";
@@ -226,15 +227,29 @@ async function Review({
   const status = reviewStatus(a.status, job?.status);
   const ready =
     facts[0]?.result.pass && ["검토 대기", "발행", "승인"].includes(a.status);
+  const manualApproved = approvals.some(
+    (r) =>
+      r.version === v &&
+      r.channel === "web" &&
+      !r.revoked &&
+      r.snapshot?.reviewMode === "manual",
+  );
+  const canSkip = !ready && (await manualEligible(sql, id, v, a.status));
   function controls(channel: string) {
     const approved = approvals.some((r) => r.channel === channel && !r.revoked);
     return (
       <form action={act} className="bar">
         <Fields {...{ id, v, back, channel }} />
         {!approved ? (
-          <button name="op" value="approve">
-            {channel === "x" ? "X" : "웹"} 승인
-          </button>
+          canSkip && channel === "web" ? (
+            <button name="op" value="manualApprove">
+              AI 재검증 없이 웹 승인
+            </button>
+          ) : (
+            <button name="op" value="approve">
+              {channel === "x" ? "X" : "웹"} 승인
+            </button>
+          )
         ) : (
           <>
             {(channel === "web"
@@ -265,18 +280,15 @@ async function Review({
         <b>
           버전 {v}　{status}
         </b>
-        {pending && (
+        {pending && !canSkip && (
           <small>
             이 버전의 주장과 인용을 논문 원문과 대조합니다. 통과하면 직접 웹
             승인을 할 수 있어요.
           </small>
         )}
-        {ready && (
+        {(ready || canSkip || manualApproved) && (
           <>
-            <small className="unsaved">
-              수정 중입니다. 저장 후 팩트체크를 통과하면 수정본을 승인할 수
-              있어요.
-            </small>
+            <small className="unsaved">수정본을 먼저 저장해 주세요.</small>
             {controls("web")}
           </>
         )}
@@ -329,6 +341,8 @@ async function Review({
             <summary>자동 검증 결과</summary>
             <Details value={facts[0].result} />
           </details>
+        ) : manualApproved || a.status === "수동 검토" ? (
+          <small>AI 재검증 생략</small>
         ) : (
           <Link prefetch={false} href="/admin/runs">
             진행 상황 확인
@@ -413,6 +427,7 @@ async function Review({
           {approvals.map((p, i) => (
             <p key={i}>
               {p.channel} 버전 {p.version} {p.revoked ? "취소" : "승인"}{" "}
+              {p.snapshot?.reviewMode === "manual" && "운영자 직접 검토 "}
               {p.created.toISOString()}
             </p>
           ))}

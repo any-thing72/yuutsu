@@ -117,6 +117,26 @@ export async function release(t: Tx, id: string, version: number) {
   await t`insert into published(id,data) values(${id},${json(await snapshot(t, id))}::text::jsonb)`;
   await t`update articles set status='발행' where id=${id}`;
 }
+// Legacy editor saves queued a standalone check in the same transaction.
+// Generated drafts and later recheck requests do not have that provenance.
+export async function manualEligible(
+  t: Tx | typeof sql,
+  id: string,
+  v: number,
+  status: string,
+) {
+  if (v < 2) return false;
+  if (status === "수동 검토") return true;
+  if (!["검증 중", "수정 요청", "검토 대기"].includes(status)) return false;
+  const [match] =
+    await t`select 1 from article_versions av where av.article_id=${id} and av.version=${v} and (
+    exists(select from pipeline_jobs j where j.stage=8 and j.until_stage=8 and j.created=av.created
+      and j.context=jsonb_build_object('article',av.article_id::text,'version',av.version))
+    or exists(select from editorial_approvals e where e.article_id=av.article_id and e.version=av.version
+      and e.channel='web' and e.snapshot->>'reviewMode'='manual'))`;
+  return !!match;
+}
+
 export async function command(
   id: string,
   v: number,
@@ -130,6 +150,15 @@ export async function command(
   await sql.begin(async (t) => {
     const [a] = await t`select * from articles where id=${id} for update`;
     check(a?.version === v, "최신 버전을 다시 열어 주세요.");
+    const manual = op === "manualApprove";
+    if (manual) {
+      check(
+        channel === "web" && (await manualEligible(t, id, v, a.status)),
+        "직접 수정한 원고만 수동 승인할 수 있습니다.",
+      );
+      await t`update pipeline_jobs set status='취소',updated=now() where stage=8 and context->>'article'=${id} and context->>'version'=${String(v)} and status='대기'`;
+      op = "approve";
+    }
     const [policy] =
       await t`select * from content_access_policies where article=${id}`;
     if (channel === "x" || op === "xsave" || op === "xgen")
@@ -167,12 +196,21 @@ export async function command(
       ["approve", "publish"].includes(op)
     )
       throw Error("위기 및 의료 이용 정보는 무료로 공개하세요.");
+    const manualPublish =
+      op === "publish" &&
+      channel === "web" &&
+      a.status === "승인" &&
+      (
+        await t`select 1 from editorial_approvals where article_id=${id} and version=${v} and channel='web' and revoked is null and snapshot->>'reviewMode'='manual'`
+      ).length > 0;
     const passed =
-      fact?.result.pass && ["검토 대기", "승인", "발행"].includes(a.status);
+      manual ||
+      manualPublish ||
+      (fact?.result.pass && ["검토 대기", "승인", "발행"].includes(a.status));
     if (op === "approve") {
       check(passed, "최종 원고 팩트체크 통과가 필요합니다.");
       if (channel === "web")
-        check(a.status === "검토 대기", "승인 상태를 확인하세요.");
+        check(manual || a.status === "검토 대기", "승인 상태를 확인하세요.");
       else {
         check(x && !x.results.length, "X 초안을 확인하세요.");
         if (
@@ -188,7 +226,7 @@ export async function command(
           );
         }
       }
-      await t`insert into editorial_approvals(article_id,version,channel,actor,snapshot) values(${id},${v},${channel},${actor},${json(channel === "web" ? await snapshot(t, id) : xPosts(x.posts, id))}::text::jsonb)`;
+      await t`insert into editorial_approvals(article_id,version,channel,actor,snapshot) values(${id},${v},${channel},${actor},${json(channel === "web" ? { ...(await snapshot(t, id)), reviewMode: manual ? "manual" : "ai" } : xPosts(x.posts, id))}::text::jsonb)`;
       if (channel === "web")
         await t`update articles set status='승인' where id=${id}`;
     } else if (op === "publish") {

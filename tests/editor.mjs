@@ -195,6 +195,40 @@ try {
   assert.equal((await page.request.get(file)).status(), 404);
   await reader.reload();
   assert.equal(await reader.locator("article").count(), 0);
+  const skip = page.getByText("AI 재검증 없이 웹 승인", { exact: true });
+  await skip.click();
+  await page.getByText("발행 요청", { exact: true }).waitFor();
+  assert.equal(
+    (
+      await sql`select status from pipeline_jobs where context->>'article'=${a.id} order by created desc limit 1`
+    )[0].status,
+    "취소",
+  );
+  await page.getByLabel("제목", { exact: true }).fill("직접 수정한 원고");
+  await page.getByText("AI 재검증 없이 저장", { exact: true }).click();
+  await skip.click();
+  await page.getByText("발행 요청", { exact: true }).click();
+  await page
+    .getByText(/버전 .*발행$/)
+    .first()
+    .waitFor();
+  assert.equal(
+    (await sql`select data->>'title' title from published where id=${a.id}`)[0]
+      .title,
+    "직접 수정한 원고",
+  );
+  assert.equal(
+    (
+      await sql`select 1 from fact_checks f join articles a on a.id=f.article_id and a.version=f.version where a.id=${a.id}`
+    ).length,
+    0,
+  );
+  assert.equal(
+    (
+      await sql`select 1 from pipeline_jobs where context->>'article'=${a.id} and status in ('대기','실행 중')`
+    ).length,
+    0,
+  );
   console.log("Editor browser workflow passed");
   const [locked] = await sql`select id from published where paid`;
   const [open] = await sql`select id from published where not paid`;

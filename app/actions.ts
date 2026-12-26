@@ -130,16 +130,23 @@ export async function act(f: FormData) {
         dest = "/admin/runs";
       } else if (op === "retry") {
         await rerun(id);
-      } else if (op === "save") {
+      } else if (op === "save" || op === "manualSave") {
+        const manual = op === "manualSave";
+        if (manual)
+          check(id && v > 0, "기존 원고를 수정할 때만 선택할 수 있습니다.");
         await sql.begin(async (t) => {
+          if (id)
+            await t`update pipeline_jobs set status='취소', updated=now() where stage=8 and status='대기' and context->>'article'=${id} and context->>'version'=${String(v)}`;
           const result = await save(
             t,
             JSON.parse(field("draft")),
             id || undefined,
             v || undefined,
+            undefined,
+            manual ? "수동 검토" : "검증 중",
           );
           dest = "/admin/edit/" + result.article;
-          await enqueue(8, 8, result, t);
+          if (!manual) await enqueue(8, 8, result, t);
         });
       } else
         await command(
