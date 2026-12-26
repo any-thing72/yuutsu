@@ -52,7 +52,22 @@ const forms: Record<number, z.ZodObject> = {
     pass: bool,
   }),
 };
-export function outputFormat(stage: number) {
+export function outputFormat(
+  stage: number,
+  anchors?: { sentences: string[]; passages: string[] },
+) {
+  if (stage === 8 && anchors) {
+    const schema = forms[8].extend({
+      claims: z.array(
+        z.object({
+          sentence: z.enum(anchors.sentences),
+          quote: z.enum([...anchors.passages, "NONE"]),
+          supported: bool,
+        }),
+      ),
+    });
+    return zodTextFormat(schema, "article_evidence");
+  }
   return forms[stage]
     ? zodTextFormat(forms[stage], "editorial_" + stage)
     : { type: "json_object" as const };

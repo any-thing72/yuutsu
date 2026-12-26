@@ -169,7 +169,11 @@ test("research to reviewed release and independent X approval", async () => {
   await assert.rejects(command(id, v, "approve", "tester"));
   await advance({
     ...fact,
-    claims: ids.map((id: string) => ({ ...fact.claims[0], id, quote: "P1" })),
+    claims: ids.map((_: string, i: number) => ({
+      sentence: "S1",
+      quote: "P" + (i + 1),
+      supported: true,
+    })),
   });
   const args = { id, version: String(v) };
   await run({ ...args, op: "naverAI" });
@@ -265,10 +269,10 @@ test("resubmission, scheduled publication and source changes", async () => {
     help: false,
     readability: "test",
     reason: "test",
-    claims: refs.map((ref) => ({
+    claims: refs.map((ref, i) => ({
       id: ref.source_id,
-      quote: "P1",
-      sentence: "Test.",
+      quote: "P" + (i + 1),
+      sentence: "S1",
       supported: true,
       location: "Results",
     })),
