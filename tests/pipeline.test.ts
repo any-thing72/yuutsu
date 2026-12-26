@@ -1055,3 +1055,42 @@ test("PMC 404 checks Europe PMC identity, rights and notices before using text",
     global.fetch = original;
   }
 });
+
+test("manual full run keeps processing after a timeout and stops before AI if no body is available", async () => {
+  const original = global.fetch;
+  const id = async (n: number) =>
+    remember({
+      title: "network " + n,
+      pmcid: "PMC555" + n,
+      abstractText: "abstract",
+      license: "cc by",
+      isOpenAccess: "Y",
+    });
+  const a = await id(1),
+    b = await id(2);
+  let attempts = 0;
+  try {
+    global.fetch = async (url, opts) => {
+      if (String(url).endsWith("PMC5551/fullTextXML")) {
+        attempts++;
+        throw new DOMException("timeout", "TimeoutError");
+      }
+      return original(url, opts);
+    };
+    await sql`update pipeline_jobs set status='테스트 종료' where status='대기'`;
+    await enqueue(1, 8, { ids: [a] });
+    await step();
+    const [failed] =
+      await sql`select status,error from pipeline_jobs order by created desc limit 1`;
+    assert.equal(attempts, 2);
+    assert.equal(failed.status, "실패");
+    assert.match(failed.error, /응답 시간 초과/);
+    await enqueue(1, 1, { ids: [a, b] });
+    await advance();
+    const [result] =
+      await sql`select access from source_documents where source_id=${b}`;
+    assert.equal(result.access, "전문 확보");
+  } finally {
+    global.fetch = original;
+  }
+});

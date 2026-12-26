@@ -7,27 +7,39 @@ import { storage } from "./auth";
 import { check, invalidateReferences } from "./editor";
 const europe = "https://www.ebi.ac.uk/europepmc/webservices/rest/";
 const ncbi = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/";
-async function get(url: string, xml = false) {
+async function get(url: string, xml = false, timeout = 25000) {
   const host = new URL(url).hostname;
   let r: Response;
   try {
-    r = await fetch(url, { signal: AbortSignal.timeout(25000) });
-  } catch {
-    throw Error(host + " 연결 실패");
+    r = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+  } catch (e) {
+    throw Error(
+      host +
+        (e instanceof Error && e.name === "TimeoutError"
+          ? " 응답 시간 초과"
+          : " 연결 실패"),
+    );
   }
   if (!r.ok) throw Error(host + " HTTP " + r.status);
   return xml ? r.text() : r.json();
 }
 // A missing optional record does not imply permission to reuse the article.
 async function optionalRecord(url: string, warnings: string[], xml = false) {
-  try {
-    return await get(url, xml);
-  } catch (error) {
-    if (!(error instanceof Error) || !/ HTTP (404|410)$/.test(error.message))
-      throw error;
-    warnings.push(error.message);
-    return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await get(url, xml, url.endsWith("/fullTextXML") ? 60000 : 25000);
+    } catch (error) {
+      const message =
+        error instanceof Error &&
+        error.message.startsWith(new URL(url).hostname + " ")
+          ? error.message
+          : new URL(url).hostname + " 응답 읽기 실패";
+      warnings.push(message);
+      if (attempt || / HTTP (?!408|5[0-9]{2})/.test(message)) break;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
   }
+  return null;
 }
 export async function collect(query: string, limit: number) {
   const term = encodeURIComponent(query);
@@ -162,7 +174,8 @@ export async function acquire(id: string) {
       warnings,
     );
     url = u?.best_oa_location?.url || null;
-    await sql`update sources set metadata=metadata||${json({ oaUrl: url, oaLicense: u?.best_oa_location?.license })}::text::jsonb where id=${id}`;
+    if (u)
+      await sql`update sources set metadata=metadata||${json({ oaUrl: url, oaLicense: u?.best_oa_location?.license })}::text::jsonb where id=${id}`;
   }
   let parts: ReturnType<typeof sections> = [],
     access = s.metadata.abstract ? "초록만 확보" : "원문 접근 불가";
@@ -249,6 +262,21 @@ export async function acquire(id: string) {
             : "일부 본문 확보";
       }
     }
+  }
+  // Keep prior evidence intact if the service is temporarily unavailable.
+  if (
+    !parts.length &&
+    s.metadata.open &&
+    !s.metadata.flagged &&
+    /^cc[- ]?(by|0)$/.test(rights) &&
+    warnings.some(
+      (w) => w.startsWith("www.ebi.ac.uk ") && !/ HTTP (404|410)$/.test(w),
+    )
+  ) {
+    const [prior] =
+      await sql`select access, rights from source_documents where source_id=${id} and jsonb_array_length(sections)>0`;
+    if (prior)
+      return { id, access: prior.access, rights: prior.rights, url, warnings };
   }
   await sql.begin(async (t) => {
     const [prior] =

@@ -231,7 +231,13 @@ export function verify(
   }
   return result;
 }
-async function execute(stage: number, c: Context, run: string, cfg: Config) {
+async function execute(
+  stage: number,
+  c: Context,
+  run: string,
+  cfg: Config,
+  until: number,
+) {
   if (stage === 0) {
     c.ids = await collect(cfg.query, cfg.limit);
     return { out: c.ids };
@@ -239,6 +245,18 @@ async function execute(stage: number, c: Context, run: string, cfg: Config) {
   if (stage === 1) {
     const results = [];
     for (const id of c.ids || []) results.push(await acquire(id));
+    if (
+      until >= 5 &&
+      c.ids?.length &&
+      !(await sourcesFor(c.ids)).some((d) => d.sections.length)
+    ) {
+      await sql`update agent_runs set output=${json(results)}::text::jsonb where id=${run}`;
+      const warnings = [...new Set(results.flatMap((r) => r?.warnings ?? []))];
+      throw Error(
+        "활용 가능한 본문이 없어 AI 작업을 중단했습니다. " +
+          warnings.join(", "),
+      );
+    }
     return { out: results };
   }
   check(cfg.enabled, "자동화가 꺼져 있습니다.");
@@ -586,7 +604,7 @@ export async function step(onFailure?: (stage: number) => void) {
   const [run] =
     await sql`insert into agent_runs(job_id,stage,input,status) values(${job.id},${job.stage},${json({ context: c, settings: cfg })}::text::jsonb,'실행 중') returning id`;
   try {
-    const result = await execute(job.stage, c, run.id, cfg);
+    const result = await execute(job.stage, c, run.id, cfg, job.until_stage);
     await sql.begin(async (t) => {
       const stop = await result.apply?.(t);
       const next = !stop && job.stage < job.until_stage;
