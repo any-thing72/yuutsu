@@ -4,10 +4,10 @@ on:
     inputs:
       mode:
         type: choice
-        options: [library, draft, verify]
+        options: [library, draft, verify, revision]
         default: library
       article_id:
-        description: 검증할 기사 ID (verify 전용)
+        description: verify는 기사 ID, revision은 비공개 수정 대기 작업 ID
         type: string
 permissions:
   contents: read
