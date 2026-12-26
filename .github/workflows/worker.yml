@@ -10,24 +10,39 @@ concurrency:
   cancel-in-progress: false
 jobs:
   process:
-    if: vars.WORKER_ENABLED == '1'
+    if: vars.WORKER_ENABLED == '1' || (github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main' && vars.X_ENABLED != '0')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Check X publishing configuration
+        id: config
+        if: vars.WORKER_ENABLED != '1'
+        env:
+          READY: ${{ secrets.WORKER_DATABASE_URL != '' && secrets.X_CLIENT_ID != '' && secrets.X_CLIENT_SECRET != '' }}
+        run: |
+          if [ "$READY" != true ]; then
+            echo "::warning::X 발행 설정 필요 (WORKER_DATABASE_URL, X_CLIENT_ID, X_CLIENT_SECRET)"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.config.outputs.skip != 'true'
       - uses: actions/setup-node@v4
+        if: steps.config.outputs.skip != 'true'
         with:
           node-version: 24
           cache: npm
       - run: npm ci --omit=dev
+        if: steps.config.outputs.skip != 'true'
       - run: npm run worker
+        if: steps.config.outputs.skip != 'true'
         env:
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
-          SITE_URL: ${{ vars.SITE_URL }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://yuutsu.vercel.app' }}
+          X_ONLY: ${{ vars.WORKER_ENABLED != '1' && '1' || '0' }}
           MODEL_RATES: ${{ vars.MODEL_RATES }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           UNPAYWALL_EMAIL: ${{ secrets.UNPAYWALL_EMAIL }}
-          X_ENABLED: ${{ vars.X_ENABLED }}
+          X_ENABLED: ${{ vars.X_ENABLED || (github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main' && '1' || '0') }}
           X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
           X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
           X_USER_TOKEN: ${{ secrets.X_USER_TOKEN }}

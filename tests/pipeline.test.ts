@@ -208,7 +208,7 @@ test("research to reviewed release and independent X approval", async () => {
   await assert.rejects(command(id, v, "publish", "tester", "", "", "x"));
   await command(id, v, "approve", "tester", "", "", "x");
   await command(id, v, "publish", "tester", "", "", "x");
-  await dispatch();
+  await tick(true);
   assert.match(
     (await sql`select error from publication_jobs where channel='x'`)[0].error,
     /403/,
@@ -739,7 +739,14 @@ test("X independent safety, duplication, ratio, approval, ambiguous delivery and
   await assert.rejects(doX("save", { ...args, ...ref }));
   await doX("schedule", schedule);
   x = 503;
-  await dispatchNote();
+  process.env.X_ENABLED = "0";
+  await tick(true);
+  assert.equal(
+    (await sql`select state from x_posts where id=${id}`)[0].state,
+    "예약",
+  );
+  process.env.X_ENABLED = "1";
+  await tick(true);
   assert.equal(
     (await sql`select state from x_posts where id=${id}`)[0].state,
     "확인 필요",

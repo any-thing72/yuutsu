@@ -37,5 +37,5 @@
 2. X 개발자 콘솔에서 웹 앱과 읽기·쓰기 권한을 선택한다. Website URL은 운영 도메인, Callback URI는 그 도메인 뒤에 /api/x/callback을 붙인 HTTPS 주소다. 마지막 슬래시까지 일치해야 한다.
 3. Vercel Production 환경 변수에 SITE_URL(운영 도메인), X_CLIENT_ID와 X_CLIENT_SECRET(OAuth 2.0)을 저장하고 재배포한다. GitHub Actions의 Secrets에도 두 인증 값을 동일하게 설정한다. Consumer Key와 앱 전용 Bearer Token은 사용하지 않는다.
 4. 게시할 X 계정으로 로그인한 뒤 /admin/x?view=settings 에서 ‘X 계정 연결’을 눌러 계정과 권한을 확인하고 허용한다. tweet.read, users.read, tweet.write, offline.access 권한을 요청한다. 연결 후 마지막 인증 시각을 확인한다.
-5. 계정 연결만으로 발행되지 않는다. X 사용료와 예약 대기 목록을 확인한 뒤에만 워커의 X_ENABLED를 1로 설정한다. 워커는 승인된 게시물 전송 전에 만료가 임박한 토큰을 갱신한다. 기존 수동 X_USER_TOKEN은 두 클라이언트 설정이 모두 없을 때만 사용한다.
+5. 계정 연결만으로 발행되지 않는다. any-thing72/yuutsu main은 15분마다 승인된 예약 글을 전송한다. 전체 워커가 꺼져 있어도 X 전용 작업은 동작한다. GitHub Actions 변수 X_ENABLED=0으로 일시 중지하며, 재개 시 기한이 지난 예약도 처리하므로 대기 목록과 사용료를 확인한다. 워커는 승인된 게시물 전송 전에 만료가 임박한 토큰을 갱신한다. 기존 수동 X_USER_TOKEN은 두 클라이언트 설정이 모두 없을 때만 사용한다.
 6. 토큰은 Client Secret에서 파생한 키로 암호화된다. 시크릿을 변경하거나 권한을 취소한 경우 두 환경의 설정을 맞추고 다시 인증한다. 연결을 중지하려면 발행을 끄고 X에서 앱 권한을 철회한다.

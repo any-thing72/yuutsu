@@ -31,9 +31,9 @@ async function send(
   check(/^\d+$/.test(data.data?.id), "X 결과 ID 확인 필요");
   return "https://x.com/i/status/" + data.data.id;
 }
-export async function dispatch() {
+export async function dispatch(xOnly = false) {
   const [job] =
-    await sql`update publication_jobs set status='발행 중' where id=(select id from publication_jobs where channel in ('web','x') and due<=now() and status='예약' order by due limit 1 for update skip locked) returning *`;
+    await sql`update publication_jobs set status='발행 중' where id=(select id from publication_jobs where channel in ('web','x') and (channel='x' or not ${xOnly}::boolean) and (channel='web' or ${process.env.X_ENABLED === "1"}::boolean) and due<=now() and status='예약' order by due limit 1 for update skip locked) returning *`;
   if (!job) return false;
   let uncertain = false;
   const id = job.article_id;
@@ -76,11 +76,19 @@ export async function dispatch() {
   }
   return true;
 }
-export async function tick() {
+export async function tick(xOnly = false) {
   const lock = await sql.reserve();
   try {
     const [r] = await lock`select pg_try_advisory_lock(24992) ok`;
     if (!r.ok) return;
+    if (xOnly) {
+      if (process.env.X_ENABLED !== "1") return;
+      await sql`update publication_jobs set status='확인 필요',error='워커 중단' where channel='x' and status='발행 중'`;
+      await sql`update x_posts set state='확인 필요',failure='전송 중 워커 중단' where state='발행 중'`;
+      while (await dispatchNote()) {}
+      while (await dispatch(true)) {}
+      return;
+    }
     await sql`update agent_runs set status='실패',error='워커 중단' where status='실행 중'`;
     await sql`update pipeline_jobs set status='실패',error='워커 중단' where status='실행 중'`;
     await sql`update publication_jobs set status='확인 필요',error='워커 중단' where status='발행 중'`;
@@ -116,6 +124,7 @@ export async function tick() {
 }
 
 export async function dispatchNote() {
+  if (process.env.X_ENABLED !== "1") return false;
   const [p] =
     await sql`update x_posts set state='발행 중' where id=(select id from x_posts where state='예약' and due<=now() order by due limit 1 for update skip locked) returning *`;
   if (!p) return false;

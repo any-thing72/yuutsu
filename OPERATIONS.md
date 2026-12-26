@@ -24,7 +24,7 @@
 
 ### 자동화
 
-- GitHub 저장소의 Actions Secrets에 WORKER_DATABASE_URL(세션 유지 연결), OPENAI_API_KEY, 필요 시 UNPAYWALL_EMAIL, X_CLIENT_ID, X_CLIENT_SECRET, SEARCH_TOKEN을 등록한다. Variables에 SITE_URL, MODEL_RATES, 필요 시 SEARCH_ENDPOINT와 X_ENABLED를 넣는다. WORKER_ENABLED를 1로 설정해야 작업이 시작된다.
+- GitHub 저장소의 Actions Secrets에 WORKER_DATABASE_URL(세션 유지 연결), OPENAI_API_KEY, 필요 시 UNPAYWALL_EMAIL, X_CLIENT_ID, X_CLIENT_SECRET, SEARCH_TOKEN을 등록한다. Variables에 SITE_URL, MODEL_RATES, 필요 시 SEARCH_ENDPOINT와 X_ENABLED를 넣는다. WORKER_ENABLED=1은 연구 및 전체 워커를 켠다. any-thing72/yuutsu main에서는 기본으로 X 전용 워커가 동작하며 X_ENABLED=0으로 중단한다.
 - [.github/workflows/worker.yml](.github/workflows/worker.yml)은 기본 브랜치에서 약 15분마다 실행된다. GitHub의 지연과 할당량에 따라 늦어질 수 있다. 수동 실행은 Actions의 Editorial worker에서 가능하다. 정밀한 예약이 필요하면 동일 소스를 설치한 지속 실행 환경에서 npm run worker -- --watch를 사용한다. 같은 DB에 두 방식을 함께 운영할 필요는 없다.
 - 편집국에서 유료 작업을 활성화하고 키가 존재하면 설정한 간격마다 전체 파이프라인이 대기열에 등록된다. 끄면 유료 호출과 정기 수집이 중단된다. 기존에 명시적으로 예약한 발행은 별도로 취소한다.
 - 워커는 세션 advisory lock을 잡고 작업을 직렬 처리한다. 대기열은 행 잠금과 부분 고유 인덱스를 사용한다. 종료 후 남은 실행 중 단계는 다음 실행 때 실패로 남겨 운영자가 재시도하도록 한다. 전송 중이던 발행은 확인 필요로 전환한다.
