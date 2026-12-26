@@ -24,7 +24,7 @@
 
 ### 자동화
 
-- GitHub 저장소의 Actions Secrets에 WORKER_DATABASE_URL(세션 유지 연결), OPENAI_API_KEY, 필요 시 UNPAYWALL_EMAIL, X_USER_TOKEN, SEARCH_TOKEN을 등록한다. Variables에 SITE_URL, MODEL_RATES, 필요 시 SEARCH_ENDPOINT와 X_ENABLED를 넣는다. WORKER_ENABLED를 1로 설정해야 작업이 시작된다.
+- GitHub 저장소의 Actions Secrets에 WORKER_DATABASE_URL(세션 유지 연결), OPENAI_API_KEY, 필요 시 UNPAYWALL_EMAIL, X_CLIENT_ID, X_CLIENT_SECRET, SEARCH_TOKEN을 등록한다. Variables에 SITE_URL, MODEL_RATES, 필요 시 SEARCH_ENDPOINT와 X_ENABLED를 넣는다. WORKER_ENABLED를 1로 설정해야 작업이 시작된다.
 - [.github/workflows/worker.yml](.github/workflows/worker.yml)은 기본 브랜치에서 약 15분마다 실행된다. GitHub의 지연과 할당량에 따라 늦어질 수 있다. 수동 실행은 Actions의 Editorial worker에서 가능하다. 정밀한 예약이 필요하면 동일 소스를 설치한 지속 실행 환경에서 npm run worker -- --watch를 사용한다. 같은 DB에 두 방식을 함께 운영할 필요는 없다.
 - 편집국에서 유료 작업을 활성화하고 키가 존재하면 설정한 간격마다 전체 파이프라인이 대기열에 등록된다. 끄면 유료 호출과 정기 수집이 중단된다. 기존에 명시적으로 예약한 발행은 별도로 취소한다.
 - 워커는 세션 advisory lock을 잡고 작업을 직렬 처리한다. 대기열은 행 잠금과 부분 고유 인덱스를 사용한다. 종료 후 남은 실행 중 단계는 다음 실행 때 실패로 남겨 운영자가 재시도하도록 한다. 전송 중이던 발행은 확인 필요로 전환한다.
@@ -61,7 +61,7 @@
 
 독립 게시물의 작성과 예약, 승인, 반응 분석은 [X 운영 가이드](X.md)를 따른다.
 
-[게시 API](https://docs.x.com/x-api/posts/create-post), [글자 수 규칙](https://docs.x.com/fundamentals/counting-characters), [과금](https://docs.x.com/x-api/pricing)을 확인한다. 개발자 콘솔에서 해당 계정의 쓰기 권한, 사용 가능한 크레딧과 한도를 확인한 뒤 앱의 사용자 인증 OAuth 2.0 토큰을 발급한다. tweet.write, tweet.read, users.read 권한을 확인한다. 앱 전용 Bearer 토큰으로는 게시할 수 없다. X_USER_TOKEN과 X_ENABLED=1을 워커에만 넣는다. 토큰 자동 갱신은 구현하지 않았으므로 만료 시 교체한다.
+[게시 API](https://docs.x.com/x-api/posts/create-post), [글자 수 규칙](https://docs.x.com/fundamentals/counting-characters), [과금](https://docs.x.com/x-api/pricing)을 확인한다. 개발자 콘솔에서 해당 계정의 쓰기 권한, 사용 가능한 크레딧과 한도를 확인한 뒤 [X 계정 연결 안내](X.md)를 따라 계정을 인증한다.
 
 일반 게시물 기준 twitter-text 가중치 280, URL 23을 적용한다. 한글은 대체로 두 단위다. 스레드는 직전 성공 ID를 답글 대상으로 사용한다. 2xx와 숫자 ID를 모두 확인한 뒤 링크를 저장한다. API를 사용하지 못하면 복사로 수동 발행한다. 403 등 명시적인 실패는 권한을 확인한 후 원고에서 다시 발행 요청한다. 타임아웃 또는 5xx는 실제 게시됐을 가능성이 있으므로 채널별 발행에서 원격 계정을 확인한다. 누락된 게시물이 있으면 ID를 입력하고, 없으면 비워 둔 뒤 결과를 반영한다. 남은 글만 재요청한다. 수동으로 따로 게시했다면 API로 같은 글을 다시 요청하지 않는다.
 

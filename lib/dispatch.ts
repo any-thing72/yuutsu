@@ -1,3 +1,4 @@
+import { xToken } from "./x-oauth";
 import { pendingPackages } from "./package";
 import { sql, settings, json } from "./db";
 import { release, check, xPosts, enqueue } from "./editor";
@@ -46,11 +47,7 @@ export async function dispatch() {
       const [x] =
         await sql`select p.* from channel_posts p join editorial_approvals a using(article_id,version,channel) join published w on w.id=p.article_id where not w.paid and p.article_id=${id} and p.channel='x' and p.version=${job.version} and a.revoked is null and a.snapshot=p.posts`;
       check(x, "현재 버전의 웹 발행과 X 승인이 필요합니다.");
-      const token = process.env.X_USER_TOKEN;
-      check(
-        token && process.env.X_ENABLED === "1",
-        "X_USER_TOKEN 및 X_ENABLED 설정을 확인하세요. 수동 복사 가능",
-      );
+      const token = await xToken();
       const posts = xPosts(x.posts, id),
         urls: string[] = x.results;
       for (const text of posts.slice(urls.length)) {
@@ -129,11 +126,7 @@ export async function dispatchNote() {
       "승인한 문구와 일치하지 않습니다.",
     );
     await sql.begin((t) => currentX(t, p));
-    const token = process.env.X_USER_TOKEN;
-    check(
-      token && process.env.X_ENABLED === "1",
-      "X_USER_TOKEN 및 X_ENABLED 설정 필요 · 수동 발행 가능",
-    );
+    const token = await xToken();
     uncertain = true;
     const url = await send(finalText(p), token!, (v) => {
       uncertain = v;

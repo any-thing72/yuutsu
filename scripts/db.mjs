@@ -67,6 +67,13 @@ if (
   await client.query(
     readFileSync("supabase/migrations/202609060001_x.sql", "utf8"),
   );
+if (
+  !(await client.query("select to_regclass('public.x_oauth_tokens') ready"))
+    .rows[0].ready
+)
+  await client.query(
+    readFileSync("supabase/migrations/202609070001_x_oauth.sql", "utf8"),
+  );
 await client.end();
 if (!existsSync(".env.local"))
   writeFileSync(

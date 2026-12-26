@@ -962,3 +962,53 @@ test("article-based X drafts with research still require a fresh check after edi
     /팩트체크/,
   );
 });
+
+test("X OAuth PKCE, encrypted storage, disabled dispatch and concurrent refresh", async () => {
+  const { authorize, connectX, xToken } = await import("../lib/x-oauth");
+  const orig = global.fetch,
+    env = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      SITE_URL: "https://example.org",
+      X_CLIENT_ID: "test",
+      X_CLIENT_SECRET: "secret",
+      X_ENABLED: "0",
+    });
+    const a = authorize();
+    assert.notEqual(a.state, authorize().state);
+    assert.equal(a.url.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(
+      a.url.searchParams.get("redirect_uri"),
+      "https://example.org/api/x/callback",
+    );
+    let calls = 0;
+    global.fetch = async (url, opts) => {
+      assert.equal(url, "https://api.x.com/2/oauth2/token");
+      const body = opts?.body as URLSearchParams;
+      if (!calls) assert.equal(body.get("code_verifier"), a.verifier);
+      else assert.equal(body.get("refresh_token"), "refresh-test-1");
+      calls++;
+      return Response.json({
+        access_token: "access-test-" + calls,
+        refresh_token: "refresh-test-" + calls,
+        expires_in: 7200,
+        scope: "tweet.read users.read tweet.write offline.access",
+      });
+    };
+    await connectX("code", a.verifier);
+    await assert.rejects(xToken(), /X_ENABLED/);
+    process.env.X_ENABLED = "1";
+    assert.equal(await xToken(), "access-test-1");
+    const [row] =
+      await sql`update x_oauth_tokens set expires_at=now() returning ciphertext`;
+    assert.doesNotMatch(row.ciphertext, /access-test|refresh-test/);
+    assert.deepEqual(await Promise.all([xToken(), xToken()]), [
+      "access-test-2",
+      "access-test-2",
+    ]);
+    assert.equal(calls, 2);
+  } finally {
+    global.fetch = orig;
+    process.env = env;
+  }
+});

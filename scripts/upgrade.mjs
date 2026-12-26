@@ -40,6 +40,12 @@ try {
       await t
         .unsafe(readFileSync("supabase/migrations/202609060001_x.sql", "utf8"))
         .simple();
+    if (!(await t`select to_regclass('public.x_oauth_tokens') ready`)[0].ready)
+      await t
+        .unsafe(
+          readFileSync("supabase/migrations/202609070001_x_oauth.sql", "utf8"),
+        )
+        .simple();
   });
   console.log((await db`select count(*) from articles`)[0]);
 } finally {

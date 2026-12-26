@@ -315,6 +315,10 @@ export async function XDesk({
   n: number;
 }) {
   const view = q.view || "list";
+  const [connection] =
+    view === "settings" && !id
+      ? await sql`select connected_at from x_oauth_tokens`
+      : [];
   const plan: Row = await sql.begin(xPlan);
   const articles =
     await sql`select a.id,a.title from published p join articles a using(id) where not paid and p.published_at<=now() and (select result->>'pass' from fact_checks where article_id=p.id and version=a.version order by created desc limit 1)='true' order by p.published_at desc`;
@@ -545,6 +549,19 @@ export async function XDesk({
     <>
       <div className="x-desk">
         {nav}
+        {view === "settings" && !id && (
+          <form className="bar" action="/api/x/connect" method="post">
+            {q.oauth === "failed" && (
+              <p role="alert">
+                연결 실패 · X 앱 권한과 Callback URI를 확인하세요.
+              </p>
+            )}
+            {connection && (
+              <span>마지막 X 인증 {date(connection.connected_at)}</span>
+            )}
+            <button>{connection ? "X 계정 다시 연결" : "X 계정 연결"}</button>
+          </form>
+        )}
         {body}
       </div>
     </>

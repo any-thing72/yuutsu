@@ -36,6 +36,11 @@ try {
   await test
     .unsafe(readFileSync("supabase/migrations/202609060001_x.sql", "utf8"))
     .simple();
+  await test
+    .unsafe(
+      readFileSync("supabase/migrations/202609070001_x_oauth.sql", "utf8"),
+    )
+    .simple();
   await test.end();
   const r = spawnSync(
     process.execPath,
@@ -49,6 +54,8 @@ try {
         OPENAI_API_KEY: "test",
         X_ENABLED: "1",
         X_USER_TOKEN: "test",
+        X_CLIENT_ID: "",
+        X_CLIENT_SECRET: "",
         UNPAYWALL_EMAIL: "",
       },
     },

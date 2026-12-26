@@ -28,6 +28,8 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           UNPAYWALL_EMAIL: ${{ secrets.UNPAYWALL_EMAIL }}
           X_ENABLED: ${{ vars.X_ENABLED }}
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
           X_USER_TOKEN: ${{ secrets.X_USER_TOKEN }}
           SEARCH_ENDPOINT: ${{ vars.SEARCH_ENDPOINT }}
           SEARCH_TOKEN: ${{ secrets.SEARCH_TOKEN }}
