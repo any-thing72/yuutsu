@@ -4,8 +4,11 @@ on:
     inputs:
       mode:
         type: choice
-        options: [library, draft]
+        options: [library, draft, verify]
         default: library
+      article_id:
+        description: 검증할 기사 ID (verify 전용)
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -26,7 +29,8 @@ jobs:
       - run: node --import tsx scripts/edition.ts "$MODE"
         env:
           MODE: ${{ inputs.mode || 'library' }}
+          ARTICLE_ID: ${{ inputs.article_id }}
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           MODEL_RATES: ${{ vars.MODEL_RATES }}
-          OPENAI_API_KEY: ${{ inputs.mode == 'draft' && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ inputs.mode != 'library' && secrets.OPENAI_API_KEY || '' }}
           UNPAYWALL_EMAIL: ${{ secrets.UNPAYWALL_EMAIL }}

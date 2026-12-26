@@ -142,7 +142,12 @@ async function generate(
       rate.every((n: unknown) => typeof n === "number" && n > 0),
     "MODEL_RATES 모델별 단가가 필요합니다.",
   );
-  const instructions = policy + prompts[stage];
+  const instructions =
+    policy +
+    prompts[stage] +
+    (stage === 8
+      ? " 각 주요 근거에 대해 quote에는 문구를 다시 작성하지 말고 해당 자료 sections에서 문장을 뒷받침하는 passage 코드(예: P1)만 입력한다. 이 코드의 원문은 서버가 직접 대조한다. 문장 전체를 뒷받침하지 않으면 supported=false로 두고 구체적으로 지적한다. 각 논문을 적어도 한 번씩 검증하고 원고에 없는 논문 결과를 끌어오지 않는다."
+      : "");
   const price = (i: number, o: number) => (i * rate[0] + o * rate[1]) / 1000000;
   await reserve(
     run,
@@ -243,19 +248,27 @@ export async function libraryIds(limit: number) {
   order by (select count(*) from topic_sources ts where ts.source_id=s.id), (d.access='전문 확보') desc,d.acquired desc limit ${limit}`;
   return rows.map((r) => String(r.source_id));
 }
-function excerpts(d: RecordData, count: number, stage: number) {
+function excerpts(
+  d: RecordData,
+  count: number,
+  stage: number,
+  location?: string,
+) {
   const discovery = stage === 2;
   const max = Math.floor((discovery ? 56000 : 100000) / count);
   const width = Math.min(discovery ? 900 : 2800, Math.floor(max / 4));
   const rank = (s: RecordData) =>
-    /result|finding|outcome|discussion|결과/i.test(s.heading)
-      ? 0
-      : /limit|method|participant|conclusion|한계/i.test(s.heading)
-        ? 1
-        : 2;
+    s.heading && location?.includes(s.heading)
+      ? -1
+      : /result|finding|outcome|discussion|결과/i.test(s.heading)
+        ? 0
+        : /limit|method|participant|conclusion|한계/i.test(s.heading)
+          ? 1
+          : 2;
   const parts: RecordData[] = [...d.sections].sort((a, b) => rank(a) - rank(b));
   return {
     ...d,
+    id: d.id,
     metadata: {
       date: d.metadata.date,
       journal: d.metadata.journal,
@@ -487,8 +500,31 @@ async function execute(
               stage <= 3
                 ? await sql`select title from articles union select question from topics where id is distinct from ${c.topic || null}`
                 : undefined,
-            docs: docs.map((d) => excerpts(d, docs.length, stage)),
+            docs: docs.map((d) =>
+              excerpts(
+                d,
+                docs.length,
+                stage,
+                article?.refs.find((r: RecordData) => r.id === d.id)?.location,
+              ),
+            ),
           };
+  const evidence = new Map<string, string>();
+  if (stage === 8 && "docs" in input && input.docs) {
+    for (const d of input.docs) {
+      let index = 0;
+      d.sections = d.sections.flatMap((part: RecordData) => {
+        const lines = String(part.text)
+          .split(/(?<=[.!?])\s+|\n+/u)
+          .filter((s) => s.trim().length >= 8);
+        return lines.map((line) => {
+          const passage = "P" + ++index;
+          evidence.set(d.id + ":" + passage, line);
+          return { heading: part.heading, passage, text: line };
+        });
+      });
+    }
+  }
   await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] })}::text::jsonb where id=${run}`;
   const raw = await generate(run, cfg, stage, json(input));
   return {
@@ -616,7 +652,19 @@ async function execute(
           a.version === c.version && a.status === "검증 중",
           "현재 검증 대상이 아닙니다.",
         );
+        for (const claim of raw.claims) {
+          const original = evidence.get(claim.id + ":" + claim.quote);
+          if (original) claim.quote = original;
+        }
         const result = verify(raw, docs, article);
+        if (
+          article.refs.some(
+            (ref: RecordData) => !result.claims.some((c) => c.id === ref.id),
+          )
+        ) {
+          result.pass = false;
+          result.reason += " · 인용 자료별 검증 누락";
+        }
         await t`insert into readability_reviews(article_id,version,result) values(${a.id},${a.version},${json(result.readability)}::text::jsonb)`;
         if (result.sensitive)
           await t`insert into content_access_policies(article,risk) values(${a.id},'전문가 검토') on conflict(article) do update set risk='전문가 검토'`;

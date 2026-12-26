@@ -3,13 +3,14 @@ import { step } from "../lib/pipeline";
 const lock = await sql.reserve();
 try {
   const mode = process.argv[2];
-  if (!["library", "draft"].includes(mode))
+  if (!["library", "draft", "verify"].includes(mode))
     throw Error("Specify library or draft");
   const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
   if (!held.ok) throw Error("워커가 실행 중입니다.");
   const cfg = await settings();
   const draft = mode === "draft";
-  if (draft && (!cfg.enabled || !process.env.OPENAI_API_KEY))
+  const verify = mode === "verify";
+  if ((draft || verify) && (!cfg.enabled || !process.env.OPENAI_API_KEY))
     throw Error("자동화와 API 키 확인 필요");
   if (
     draft &&
@@ -18,8 +19,12 @@ try {
     ).length
   )
     throw Error("오늘 생성된 기사가 있습니다.");
+  const [target] = verify
+    ? await sql`select id,version from articles where id=${process.env.ARTICLE_ID || ""}::uuid and status='검증 중'`
+    : [];
+  if (verify && !target) throw Error("검증 중인 기사 ID 필요");
   const [job] =
-    await sql`insert into pipeline_jobs(stage,until_stage,context) values(${draft ? 2 : 0},${draft ? 8 : 1},${json({ library: draft })}::text::jsonb) returning id`;
+    await sql`insert into pipeline_jobs(stage,until_stage,context) values(${verify ? 8 : draft ? 2 : 0},${draft || verify ? 8 : 1},${json(verify ? { article: target.id, version: target.version } : { library: draft })}::text::jsonb) returning id`;
   for (let i = 0; i < 9; i++) {
     if (!(await step(undefined, job.id))) break;
     const [j] =

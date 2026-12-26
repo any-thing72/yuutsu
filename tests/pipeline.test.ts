@@ -167,7 +167,10 @@ test("research to reviewed release and independent X approval", async () => {
   };
   assert.equal(verify(fact, [], article).pass, false);
   await assert.rejects(command(id, v, "approve", "tester"));
-  await advance(fact);
+  await advance({
+    ...fact,
+    claims: ids.map((id: string) => ({ ...fact.claims[0], id, quote: "P1" })),
+  });
   const args = { id, version: String(v) };
   await run({ ...args, op: "naverAI" });
   await advance({ preview: "Te", description: "테스트" });
@@ -252,8 +255,9 @@ test("resubmission, scheduled publication and source changes", async () => {
   const [r] =
     await sql`select * from agent_runs where stage=8 order by created desc limit 1`;
   const { article: id, version: v } = r.input.context;
-  const [source] =
-    await sql`select source_id from article_citations where article_id=${id} and position=0`;
+  const refs =
+    await sql`select source_id from article_citations where article_id=${id} order by position`;
+  const source = refs[0];
   await rerun(r.id);
   await advance({
     pass: true,
@@ -261,15 +265,13 @@ test("resubmission, scheduled publication and source changes", async () => {
     help: false,
     readability: "test",
     reason: "test",
-    claims: [
-      {
-        id: source.source_id,
-        quote: "Evidence fixture",
-        sentence: "Test.",
-        supported: true,
-        location: "Results",
-      },
-    ],
+    claims: refs.map((ref) => ({
+      id: ref.source_id,
+      quote: "P1",
+      sentence: "Test.",
+      supported: true,
+      location: "Results",
+    })),
     issues: [],
   });
   await command(id, v, "approve", "tester");
