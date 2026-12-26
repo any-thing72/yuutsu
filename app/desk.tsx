@@ -1,3 +1,4 @@
+import { SettingsForm } from "./settings-form";
 import { DeskLink } from "./desk-link";
 import { XDesk } from "./x-desk";
 import { Batch } from "./clipboard";
@@ -417,8 +418,7 @@ export default async function Desk({
     content = <Review id={id} categories={cfg.categories} />;
   else if (tab === "settings")
     content = (
-      <form className="stack" action={act}>
-        <Fields id="" back="/admin/settings" />
+      <SettingsForm>
         {Object.entries(names).map(([key, name]) => (
           <label key={key}>
             {name}
@@ -433,10 +433,7 @@ export default async function Desk({
           <input type="checkbox" name="enabled" defaultChecked={cfg.enabled} />{" "}
           유료 AI 작업과 자동 수집 활성화
         </label>
-        <button name="op" value="settings" className="primary">
-          설정 저장
-        </button>
-      </form>
+      </SettingsForm>
     );
   else if (tab === "sources") {
     const rows =

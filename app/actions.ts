@@ -5,6 +5,7 @@ import { z } from "zod";
 import { identify, login } from "../lib/auth";
 import { sql, json } from "../lib/db";
 import { rerun, enqueue, command, save, check, reconcile } from "../lib/editor";
+import { editX } from "../lib/x";
 import { upload } from "../lib/research";
 const positive = z.coerce.number().int().positive();
 const config = z.object({
@@ -39,6 +40,49 @@ const config = z.object({
     ),
   enabled: z.boolean(),
 });
+export async function persistSettings(channel: "desk" | "x", f: FormData) {
+  const actor = await identify();
+  if (!actor) return "로그인 시간이 만료됐어요. 다시 로그인하세요.";
+  try {
+    if (channel === "x") {
+      f.set("op", "config");
+      await editX(actor, f);
+    } else {
+      const result = config.safeParse({
+        ...Object.fromEntries(f),
+        enabled: f.has("enabled"),
+      });
+      if (!result.success) {
+        const hints: Record<string, string> = {
+          weights:
+            "배점은 양수 5개를 쉼표로 구분하고 합계가 100이 되도록 입력하세요.",
+          limit: "회당 수집 수는 1~30 사이의 정수로 입력하세요.",
+          daily: "하루 최대 기사 수는 1 이상의 정수로 입력하세요.",
+          hours: "수집 간격은 1시간 이상의 정수로 입력하세요.",
+          tokens: "출력 토큰은 1~16,000 사이의 정수로 입력하세요.",
+          budget: "일일 한도는 0 이상의 숫자로 입력하세요.",
+          threshold: "채택 기준점은 1~100 사이의 정수로 입력하세요.",
+        };
+        return (
+          hints[String(result.error.issues[0].path[0])] ||
+          "빈 항목을 확인하세요."
+        );
+      }
+      const rows =
+        await sql`update settings set data=${json(result.data)}::text::jsonb returning id`;
+      if (!rows.length) return "설정 정보를 찾지 못했습니다.";
+    }
+    return "";
+  } catch (error) {
+    if (
+      channel === "x" &&
+      error instanceof Error &&
+      error.message.startsWith("비율 합계")
+    )
+      return error.message;
+    return "설정을 저장하지 못했습니다. 잠시 후 다시 시도하세요.";
+  }
+}
 export async function act(f: FormData) {
   const field = (k: string) => String(f.get(k) || "");
   const op = field("op"),
@@ -58,12 +102,6 @@ export async function act(f: FormData) {
       } else if (op === "resolve") {
         check(f.has("confirmed"), "실제 게시 여부를 확인하세요.");
         await reconcile(id, field("remoteId"));
-      } else if (op === "settings") {
-        const data = config.parse({
-          ...Object.fromEntries(f),
-          enabled: f.has("enabled"),
-        });
-        await sql`update settings set data=${json(data)}::text::jsonb`;
       } else if (op === "upload") {
         check(f.has("rights"), "저장과 자동 분석 권한을 확인하세요.");
         await upload(

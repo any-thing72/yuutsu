@@ -1,3 +1,4 @@
+import { SettingsForm } from "./settings-form";
 import { DeskLink } from "./desk-link";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -355,8 +356,7 @@ export async function XDesk({
     body = <Detail p={p} hours={plan.hours} articles={articles} />;
   } else if (view === "settings") {
     body = (
-      <form className="stack" action={changeX}>
-        {hidden("back", "settings")}
+      <SettingsForm channel="x">
         <strong>콘텐츠 구성 비율</strong>
         {["empathy", "question", "knowledge"].map((name, i) => (
           <label key={name}>
@@ -394,9 +394,7 @@ export async function XDesk({
           발행·예약·승인 건수에 따라 유형을 추천합니다. 발행은 운영자가 승인하고
           예약한 글에만 적용됩니다.
         </small>
-        {button("config", "운영 설정 저장", true)}
-        {q.saved && <p>설정을 저장했습니다.</p>}
-      </form>
+      </SettingsForm>
     );
   } else if (view === "write") {
     let p: Row = { kind: plan.next };
