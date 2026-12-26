@@ -1105,3 +1105,64 @@ test("manual full run keeps processing after a timeout and stops before AI if no
     global.fetch = original;
   }
 });
+
+test("nested JATS licence, fallback, reuse and archive-based discovery without fresh search", async () => {
+  const original = global.fetch;
+  const { libraryIds } = await import("../lib/pipeline");
+  let downloads = 0;
+  try {
+    const ids = [];
+    for (const pmcid of ["PMC77881", "PMC77882"]) {
+      const id = await remember({
+        title: "Library " + pmcid,
+        pmcid,
+        license: "cc by",
+        isOpenAccess: "Y",
+      });
+      ids.push(id);
+      global.fetch = async (url) => {
+        if (String(url).includes("efetch"))
+          return new Response(null, { status: 404 });
+        assert.match(String(url), /pmc-oa-opendata/);
+        downloads++;
+        return new Response(
+          `<article><front><article-meta><article-id pub-id-type="pmcid">${pmcid}</article-id><permissions><license><license-p><ext-link xlink:href="https://creativecommons.org/licenses/by/4.0/">CC BY</ext-link></license-p></license></permissions></article-meta></front><body><sec><title>Methods</title><p>Test evidence</p></sec></body></article>`,
+        );
+      };
+      assert.equal((await acquire(id))?.access, "전문 확보");
+      assert.equal((await acquire(id))?.cached, true);
+    }
+    assert.equal(downloads, 2);
+    const library = await libraryIds(20);
+    assert.ok(ids.every((id) => library.includes(id)));
+    await sql`update settings set data='{"enabled":true}'`;
+    let external = 0;
+    global.fetch = async (url, opts) => {
+      if (!String(url).includes("openai.com")) external++;
+      return original(url, opts);
+    };
+    await enqueue(2, 4, { library: true });
+    await advance({
+      ids,
+      question: "Archive?",
+      search: "test",
+      knowledge: "k",
+      value: "v",
+      difference: "d",
+    });
+    await advance(ratings);
+    await advance({ analysis: "A", limitations: "L", sufficient: true });
+    assert.equal(external, 0);
+  } finally {
+    global.fetch = original;
+  }
+});
+test("body extraction includes captions, tables and standalone paragraphs", async () => {
+  const body =
+    "<body><p>Before</p><sec><title>Study</title><p>Main</p><fig><caption><p>Caption</p></caption></fig><table-wrap><table><tr><td>N</td><td>12</td></tr></table></table-wrap></sec></body>";
+  const text = (await extract(strToU8(body), "xml"))
+    .map((p) => p.text)
+    .join("\n");
+  for (const s of ["Before", "Main", "Caption", "N | 12"])
+    assert.ok(text.includes(s));
+});

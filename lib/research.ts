@@ -174,6 +174,37 @@ export function markup(raw: string, xml: boolean) {
         .join("\n"),
     }))
     .filter((p) => p.text);
+  if (xml && body.length) {
+    // Capture captions, list items, footnotes and unsectioned paragraphs as well.
+    for (const el of body.find("p").toArray()) {
+      const node = $(el);
+      const value = node.text();
+      if (!value.trim() || parts.some((p) => p.text.includes(value))) continue;
+      parts.push({
+        heading: node.closest("sec").children("title").first().text() || "본문",
+        text: value,
+      });
+    }
+    for (const table of body.find("table").toArray()) {
+      const text = $(table)
+        .find("tr")
+        .toArray()
+        .map((row) =>
+          $(row)
+            .children("td,th")
+            .toArray()
+            .map((cell) => $(cell).text())
+            .join(" | "),
+        )
+        .join("\n");
+      if (text.trim())
+        parts.push({
+          heading:
+            $(table).closest("table-wrap").children("label").text() || "표",
+          text,
+        });
+    }
+  }
   if (parts.length) return parts;
   $("p,h1,h2,h3,title").each((_, el) => {
     $(el).before("\n");
@@ -187,7 +218,7 @@ export async function acquire(id: string) {
     url = null;
   const warnings: string[] = [];
   const [cached] =
-    await sql`select access,rights from source_documents where source_id=${id} and acquired>now()-interval '7 days' and jsonb_array_length(sections)>0 and rights like 'https%creativecommons.org/%'`;
+    await sql`select access,rights from source_documents where source_id=${id} and access='전문 확보' and acquired>now()-interval '7 days' and jsonb_array_length(sections)>0 and rights like 'https%creativecommons.org/%'`;
   if (
     cached &&
     s.metadata.open &&
@@ -302,7 +333,7 @@ export async function acquire(id: string) {
         rights = license;
         url = provider;
         parts = markup($.xml(article), true);
-        if (parts.length)
+        if (parts.length && article.find("body p").length)
           access = article
             .find("body p")
             .toArray()
