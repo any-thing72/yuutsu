@@ -1,3 +1,4 @@
+import { DeskLink } from "./desk-link";
 import { XDesk } from "./x-desk";
 import { Batch } from "./clipboard";
 import { Manage, ReviewTools } from "./manage";
@@ -662,19 +663,16 @@ export default async function Desk({
   } else notFound();
   return (
     <main className="wrap desk">
-      <div className="bar">
-        <Link prefetch={false} href="/">
-          {media}
-        </Link>
+      <div className="bar desk-menu" role="navigation" aria-label="편집국">
+        <DeskLink href="/">{media}</DeskLink>
         {Object.entries(menu).map(([k, v]) => (
-          <Link
-            prefetch={false}
+          <DeskLink
             key={k}
-            className={tab === k ? "current" : ""}
-            href={"/admin/" + k}
+            active={tab === k}
+            href={k ? "/admin/" + k : "/admin"}
           >
             {v}
-          </Link>
+          </DeskLink>
         ))}
         <form action={act}>
           <button name="op" value="logout">

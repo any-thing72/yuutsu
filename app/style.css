@@ -478,9 +478,7 @@ article a.row:hover {
   .shelf {
     margin: 24px auto;
   }
-  .desk > .bar:first-child {
-    gap: 12px;
-  }
+
   .tools a {
     display: grid;
     min-height: 28px;
@@ -551,4 +549,49 @@ article a.row:hover {
 .x-desk > .bar {
   gap: 10px 16px;
   margin-bottom: 22px;
+}
+
+.desk-menu a {
+  touch-action: manipulation;
+  border-radius: 5px;
+}
+.desk-menu a:active,
+.desk-menu a:has([aria-busy="true"]) {
+  background: #dfece3;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .desk > .desk-menu:first-child,
+  .x-desk > .desk-menu {
+    gap: 4px;
+    margin-inline: -8px;
+  }
+  .desk > .desk-menu:first-child {
+    padding-bottom: 12px;
+  }
+  .desk-menu a,
+  .desk-menu button,
+  .desk .bar > a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    min-width: 48px;
+    padding-inline: 8px;
+  }
+  .desk-menu form {
+    margin-left: auto;
+    margin-right: 8px;
+  }
+  .desk-menu .current {
+    background: #e5efe8;
+    text-decoration: none;
+  }
+  .desk button,
+  .desk summary {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .desk :is(select, textarea, input) {
+    font-size: 16px;
+  }
 }

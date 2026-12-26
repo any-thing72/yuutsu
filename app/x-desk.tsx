@@ -1,3 +1,4 @@
+import { DeskLink } from "./desk-link";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "../lib/db";
@@ -323,7 +324,7 @@ export async function XDesk({
   const articles =
     await sql`select a.id,a.title from published p join articles a using(id) where not paid and p.published_at<=now() and (select result->>'pass' from fact_checks where article_id=p.id and version=a.version order by created desc limit 1)='true' order by p.published_at desc`;
   const nav = (
-    <div className="bar">
+    <div className="bar desk-menu" role="navigation" aria-label="X 콘텐츠">
       {Object.entries({
         list: "원고·예약",
         write: "직접 작성",
@@ -332,13 +333,13 @@ export async function XDesk({
         stats: "유형별 반응",
         settings: "운영 설정",
       }).map(([v, l]) => (
-        <Link
+        <DeskLink
           key={v}
           href={"/admin/x?view=" + v}
-          className={!id && view === v ? "current" : ""}
+          active={!id && view === v}
         >
           {l}
-        </Link>
+        </DeskLink>
       ))}
     </div>
   );
