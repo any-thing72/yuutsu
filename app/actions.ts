@@ -115,10 +115,11 @@ export async function act(f: FormData) {
           .tuple([z.number().int().min(0).max(4), z.number().int().max(8)])
           .parse(field("range").split("-").map(Number));
         check(
-          ["0-8", "0-1", "2-3", "4-8"].includes(field("range")),
+          ["0-8", "0-1", "2-3", "2-8", "4-8"].includes(field("range")),
           "실행 범위 오류",
         );
-        let context = {};
+        let context: Record<string, unknown> =
+          field("range") === "2-8" ? { library: true } : {};
         if (start === 4) {
           const [topic] =
             await sql`select evaluation from topics where id=${id}`;

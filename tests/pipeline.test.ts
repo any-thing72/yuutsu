@@ -28,7 +28,11 @@ let ai: unknown,
   ok = true;
 global.fetch = async (url, init) => {
   const u = String(url);
-  if (u.includes("efetch.fcgi") || u.includes("metadataPrefix=pmc"))
+  if (
+    u.includes("amazonaws.com") ||
+    u.includes("efetch.fcgi") ||
+    u.includes("metadataPrefix=pmc")
+  )
     return new Response(null, { status: 404 });
   if (u.includes("eutils"))
     return ok

@@ -6,9 +6,6 @@ on:
         type: choice
         options: [library, draft]
         default: library
-  push:
-    branches: [main]
-    paths: [.github/workflows/edition.yml]
 permissions:
   contents: read
 concurrency:
@@ -16,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || endsWith(github.event.head_commit.message, '[library]'))
+    if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

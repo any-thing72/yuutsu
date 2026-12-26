@@ -443,6 +443,7 @@ export default async function Desk({
       <>
         <div className="bar">
           <Run range="0-1">논문 수집</Run>
+          <Run range="2-8">보관 자료로 기사 제작</Run>
           <Run range="2-3">주제 발굴</Run>
         </div>
         <details>
@@ -521,6 +522,7 @@ export default async function Desk({
         <div className="bar">
           <Run range="0-8">전체 실행</Run>
           <Run range="0-1">논문 수집</Run>
+          <Run range="2-8">보관 자료로 기사 제작</Run>
           <Link prefetch={false} href="/admin/runs">
             새로고침
           </Link>

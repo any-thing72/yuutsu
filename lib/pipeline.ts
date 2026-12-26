@@ -9,6 +9,7 @@ type Config = typeof defaults;
 import { prepare, verified } from "./naver";
 import { sourceInfo, recentX, candidates, logX } from "./x";
 type Context = {
+  library?: boolean;
   legacy?: string;
   source?: string;
   post?: string;
@@ -44,16 +45,16 @@ const articleFormat =
 const prompts = [
   "",
   "",
-  '기존 개념 지도의 공백과 편집장 평가를 고려하되 독립 주제도 허용한다. 흔한 조언과 상식을 피하고 관심 분야에 맞는 낯선 질문 하나를 제안. {"question":"","knowledge":"핵심 지식","value":"독자 가치","difference":"차별점","search":"추가 연구용 영문 PubMed 검색식","ids":["관련 자료 UUID"]}',
+  '본문이 있는 출처 중 공통된 질문에 답할 수 있는 서로 다른 2~3개의 자료를 선택하고 ids에 정확히 복사하라. 치료나 진단 대신 일상에서 포착할 수 있는 무쾌감 또는 보상 관련 개념과 연구방법의 차이에 주목하라. 기존 개념 지도의 공백과 편집장 평가를 고려하되 독립 주제도 허용한다. 흔한 조언과 상식을 피하고 관심 분야에 맞는 낯선 질문 하나를 제안. {"question":"","knowledge":"핵심 지식","value":"독자 가치","difference":"차별점","search":"추가 연구용 영문 PubMed 검색식","ids":["관련 자료 UUID"]}',
   '기발행 및 제작 중 제목과 비교. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
   '문헌고찰과 메타분석, 대조군 연구를 우선하되 상충하는 결과 포함. 각 출처의 표본, 설계, 효과크기와 불확실성, 일반화 한계, 상관과 인과, 일치와 불일치, 근거 위치를 검토. {"analysis":"자료별 심층 분석","sufficient":true,"limitations":"한계"}',
-  "하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 번역이나 초록 요약 금지. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
+  "하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 번역이나 초록 요약 금지. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 서로 다른 출처의 실제 UUID를 2개 이상 복사하라. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
     articleFormat,
   '첫 문단부터 사례와 본론으로 시작. 한 문장 한 주장, 문단당 1~3문장, 전문용어 첫 등장에 설명. 번역투, 군더더기, 반복 결론과 독자 지시 제거. 수치와 한계, 인용을 보존. 제목, 첫 문단, 난이도, 삭제 후보, 시각화, 새 지식, 분량을 검토하며 피드백 반영. {"review":"검토 의견","article":' +
     articleFormat +
     "}",
   '개념 비교 또는 과정 설명이 독해에 꼭 필요할 때만 비교표나 순서 목록을 작성. 숫자나 새 주장 추가 금지. {"reason":"판단 근거","visual":null} 또는 visual에 {"type":"비교" 또는 "목록","text":"행은 줄바꿈, 열은 |로 구분"}',
-  '제목과 시각화 포함 최종 원고의 주요 주장 전부를 원문과 대조. 서지정보, 저자, DOI, 통계, 인과, 동물 일반화, 누락한 한계, 의료 오해, 오래된 근거와 철회, 과도한 전재 검토. 불확실하거나 문제 있으면 pass=false. sentence는 원고의 정확한 연속 문자열. quote는 제공된 본문 text의 정확한 연속 문자열 8자 이상. 차트 수치는 각각 인용문으로 뒷받침. 치료법·약물 효능·부작용 등 전문가 검토가 필요하면 sensitive를 true로 둔다. 위기 대처나 의료기관 이용 안내는 help를 true로 둔다. 가독성도 최종 검토한다. {"sensitive":false,"help":false,"readability":"가독성 의견","pass":true,"reason":"종합 판단","claims":[{"sentence":"원고 문장","id":"자료 UUID","location":"근거 위치","quote":"원문 발췌","supported":true}],"issues":[{"sentence":"","reason":"","evidence":"","suggestion":""}]}',
+  '제목과 시각화 포함 최종 원고의 주요 주장 전부를 원문과 대조. 서지정보, 저자, DOI, 통계, 인과, 동물 일반화, 누락한 한계, 의료 오해, 오래된 근거와 철회, 과도한 전재 검토. 불확실하거나 문제 있으면 pass=false. sentence는 원고의 정확한 연속 문자열. quote는 제공된 본문 sections의 text에서 그대로 복사한 한 언어의 연속 문자열 8자 이상, 가급적 15~120자. 번역, 생략 부호 삽입, 여러 구절 합치기 금지. 원문과 비교할 수 있도록 문제 없으면 issues는 빈 배열로 둔다. 차트 수치는 각각 인용문으로 뒷받침. 치료법·약물 효능·부작용 등 전문가 검토가 필요하면 sensitive를 true로 둔다. 위기 대처나 의료기관 이용 안내는 help를 true로 둔다. 가독성도 최종 검토한다. {"sensitive":false,"help":false,"readability":"가독성 의견","pass":true,"reason":"종합 판단","claims":[{"sentence":"원고 문장","id":"자료 UUID","location":"근거 위치","quote":"원문 발췌","supported":true}],"issues":[{"sentence":"","reason":"","evidence":"","suggestion":""}]}',
   '검증된 원고에서 핵심 개념을 먼저 설명. 단일 게시물 우선, 꼭 필요하면 짧은 스레드. 한계 보존, 새 주장·낚시·해시태그 금지. 각 115 한글자 이내, 마지막에 제공한 링크. {"posts":["본문"]}',
   '기사의 핵심 학술 개념을 추출하고 유의어와 기존 개념을 대조해 중복 생성을 피하라. 관련 기사와 관계 및 부족한 분야를 제안. {"name":"한글","english":"영어","aliases":[],"field":"분야","definition":"정의","refs":"서지와 근거","gaps":"보강할 분야","relation":"관계 제안","ids":["실제 관련 기사 UUID"]}',
   '지정된 기획 주제에 관해 연구 간 일치와 차이 및 방법론을 비교한다. 기존 발행 글을 재포장하지 말고 서로 다른 자료에 근거한 독창적인 신규 원고를 각각 500자 내외로 작성. 기초 지식과 난이도를 고려하되 각 글은 독립적으로 이해 가능해야 한다. 기존 글과 신규 글 합쳐 최소 두 편, 월간은 신규 글 최소 두 편. {"title":"제목","intro":"공개용 짧은 소개","comparison":"추가 분석과 연구 간 차이","next":"추후 기사 제안","ids":["읽기 순서대로 기존 발행 글 UUID만"],"concept_ids":["기존 개념 UUID만"],"chapters":[' +
@@ -231,6 +232,39 @@ export function verify(
   }
   return result;
 }
+export async function libraryIds(limit: number) {
+  const rows =
+    await sql`select source_id from source_documents d join sources s on s.id=d.source_id
+  where jsonb_array_length(d.sections)>0 and not (s.metadata ? 'editorial')
+  and not coalesce((s.metadata->>'flagged')::boolean,false)
+  and (s.metadata ? 'upload' or (s.metadata->>'open'='true' and lower(s.metadata->>'license') in ('cc by','cc-by','cc0','cc 0','cc-0') and d.rights ~ '^https?://creativecommons[.]org/(licenses/by|publicdomain/zero)/'))
+  order by (select count(*) from topic_sources ts where ts.source_id=s.id), (d.access='전문 확보') desc,d.acquired desc limit ${limit}`;
+  return rows.map((r) => String(r.source_id));
+}
+function excerpts(d: RecordData, count: number, stage: number) {
+  const discovery = stage === 2;
+  const max = Math.floor((discovery ? 56000 : 100000) / count);
+  const width = Math.min(discovery ? 900 : 2800, Math.floor(max / 4));
+  const rank = (s: RecordData) =>
+    /result|finding|outcome|discussion|결과/i.test(s.heading)
+      ? 0
+      : /limit|method|participant|conclusion|한계/i.test(s.heading)
+        ? 1
+        : 2;
+  const parts: RecordData[] = [...d.sections].sort((a, b) => rank(a) - rank(b));
+  return {
+    ...d,
+    metadata: {
+      date: d.metadata.date,
+      journal: d.metadata.journal,
+      authors: d.metadata.authors?.slice(0, 250),
+      abstract: d.metadata.abstract?.slice(0, 1500),
+    },
+    sections: parts
+      .slice(0, Math.floor(max / width))
+      .map((s) => ({ heading: s.heading, text: s.text.slice(0, width) })),
+  };
+}
 async function execute(
   stage: number,
   c: Context,
@@ -387,6 +421,10 @@ async function execute(
         (
           await sql`select source_id from source_documents d join sources s on s.id=d.source_id where not (s.metadata ? 'editorial') order by d.acquired desc limit ${cfg.limit}`
         ).map((r) => r.source_id);
+  if (c.library && stage === 2) {
+    ids = await libraryIds(cfg.limit);
+    check(ids.length >= 2, "검증 가능한 서로 다른 본문 자료가 2편 필요합니다.");
+  }
   if (stage === 11) {
     const extra = await collect(cfg.query, cfg.limit);
     for (const id of extra) await acquire(id);
@@ -394,9 +432,11 @@ async function execute(
   }
   if (stage === 4) {
     check(topic?.evaluation?.accepted, "주제 선정 필요");
-    const extra = await collect(topic.data.search, cfg.limit);
-    for (const id of extra) await acquire(id);
-    ids = [...new Set([...ids, ...extra])];
+    if (!c.library) {
+      const extra = await collect(topic.data.search, Math.min(cfg.limit, 5));
+      for (const id of extra) await acquire(id);
+      ids = [...new Set([...ids, ...extra])];
+    }
   }
   check(ids.length, "먼저 자료를 수집하세요.");
   const docs = await sourcesFor(ids);
@@ -443,15 +483,7 @@ async function execute(
               stage <= 3
                 ? await sql`select title from articles union select question from topics where id is distinct from ${c.topic || null}`
                 : undefined,
-            docs: docs.map((d) => ({
-              ...d,
-              metadata: d.sections.length
-                ? d.metadata
-                : { ...d.metadata, abstract: undefined },
-              sections: d.sections
-                .map((s: RecordData) => ({ ...s, text: s.text.slice(0, 3500) }))
-                .slice(0, 18),
-            })),
+            docs: docs.map((d) => excerpts(d, docs.length, stage)),
           };
   await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] })}::text::jsonb where id=${run}`;
   const raw = await generate(run, cfg, stage, json(input));
@@ -478,6 +510,8 @@ async function execute(
       if (stage >= 10) return plan(t, raw, c.kind!, docs, c.article);
       if (stage === 2) {
         const p = proposal.parse(raw);
+        if (c.library)
+          check(new Set(p.ids).size >= 2, "연결할 본문 자료가 더 필요합니다.");
         check(
           p.ids.every((id) => docs.some((d) => d.id === id)),
           "출처에 없는 식별자",
@@ -512,7 +546,10 @@ async function execute(
           "분류 또는 참고문헌 오류",
         );
         if (stage === 5)
-          check(data.refs.length >= 2, "복수 자료가 필요합니다.");
+          check(
+            new Set(data.refs.map((r) => r.id)).size >= 2,
+            "복수 자료가 필요합니다.",
+          );
         if (stage === 6) {
           const numbers = (a: z.infer<typeof draft>) =>
             a.blocks

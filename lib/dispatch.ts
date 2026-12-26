@@ -101,7 +101,10 @@ export async function tick(xOnly = false) {
       await sql.begin(async (t) => {
         const changed =
           await t`update settings set last_run=now() where (last_run is null or last_run<=now()-${cfg.hours}*interval '1 hour') and not exists(select 1 from pipeline_jobs where status='대기') and (select count(*) from article_versions where version=1 and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul'))<${cfg.daily} returning id`;
-        if (changed.length) await enqueue(0, 8, {}, t);
+        if (changed.length) {
+          await enqueue(0, 1, {}, t);
+          await enqueue(2, 8, { library: true }, t);
+        }
       });
     if (cfg.enabled && process.env.OPENAI_API_KEY)
       await sql.begin(async (t) => {

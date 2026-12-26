@@ -233,6 +233,11 @@ export async function acquire(id: string) {
     };
     const providers = [
       ncbi + "efetch.fcgi?db=pmc&retmode=xml&id=" + number,
+      "https://pmc-oa-opendata.s3.amazonaws.com/" +
+        s.pmcid +
+        ".1/" +
+        s.pmcid +
+        ".1.xml",
       europe + encodeURIComponent(s.pmcid) + "/fullTextXML",
       "https://pmc.ncbi.nlm.nih.gov/api/oai/v1/mh/?verb=GetRecord&identifier=oai:pubmedcentral.nih.gov:" +
         number +
@@ -273,23 +278,27 @@ export async function acquire(id: string) {
         await flagSource();
         break;
       }
-      const license =
-        meta.find("permissions > license").attr("xlink:href") || "";
-      if (
-        license &&
-        !/^https?:\/\/creativecommons\.org\/(licenses\/by|publicdomain\/zero)\//i.test(
-          license,
-        )
-      )
+      const permissions = meta.children("permissions");
+      const licenseUrls = [
+        ...new Set(
+          ($.xml(permissions) + " " + permissions.text()).match(
+            /https?:\/\/creativecommons\.org\/(?:licenses|publicdomain)\/[a-z-]+\/[0-9.]+\/?/gi,
+          ) ?? [],
+        ),
+      ];
+      const allowed =
+        /^https?:\/\/creativecommons\.org\/(licenses\/by|publicdomain\/zero)\//i;
+      if (licenseUrls.some((link) => !allowed.test(link))) {
+        warnings.push("재사용 제한");
         break;
-      if (
-        /^https?:\/\/creativecommons\.org\/(licenses\/by|publicdomain\/zero)\//i.test(
-          license,
-        ) &&
-        !flagged &&
-        matches &&
-        article.children("body").length
-      ) {
+      }
+      const license = licenseUrls.find((link) => allowed.test(link));
+      if (!license) {
+        warnings.push(new URL(provider).hostname + " 이용허락 미확인");
+        if (permissions.length) break;
+        continue;
+      }
+      if (article.children("body").length) {
         rights = license;
         url = provider;
         parts = markup($.xml(article), true);
