@@ -200,6 +200,8 @@ async function Review({
     await sql`select s.*,d.access,d.sections,d.rights,d.path from sources s join article_citations c on s.id=c.source_id left join source_documents d on d.source_id=s.id where article_id=${id} order by position`;
   const facts =
     await sql`select * from fact_checks where article_id=${id} and version=${v} order by created desc`;
+  const checks =
+    await sql`select c.claim->>'sentence' sentence, c.claim->>'quote' quote, c.claim->>'location' location,s.pmcid from article_claims c join article_citations r on r.article_id=c.article_id and r.source_id::text=c.claim->>'id' join sources s on s.id=r.source_id where c.article_id=${id} and c.version=${v} and c.claim->>'source'='editorial-crosscheck' order by r.position,location`;
   const [read] =
     await sql`select * from readability_reviews where article_id=${id} order by created desc limit 1`;
   const approvals =
@@ -261,9 +263,44 @@ async function Review({
             <Details value={read.result} />
           </details>
         )}
-        <h2>팩트체크</h2>
+        {checks.length > 0 && (
+          <>
+            <h2>원문 대조</h2>
+            {Array.from(new Set(checks.map((c) => c.sentence))).map(
+              (sentence) => (
+                <details key={sentence}>
+                  <summary>{sentence}</summary>
+                  {checks
+                    .filter((c) => c.sentence === sentence)
+                    .map((c) => (
+                      <section key={c.pmcid + c.location}>
+                        <a
+                          target="_blank"
+                          rel="noreferrer"
+                          href={
+                            "https://pmc.ncbi.nlm.nih.gov/articles/" +
+                            c.pmcid +
+                            "/"
+                          }
+                        >
+                          {c.pmcid} · {c.location}
+                        </a>
+                        <p lang="en" className="break-normal">
+                          {c.quote}
+                        </p>
+                      </section>
+                    ))}
+                </details>
+              ),
+            )}
+          </>
+        )}
+        <h2>AI 팩트체크</h2>
         {facts.length ? (
-          <Details value={facts[0].result} />
+          <details open={!checks.length}>
+            <summary>자동 검증 결과</summary>
+            <Details value={facts[0].result} />
+          </details>
         ) : (
           <Link prefetch={false} href="/admin/runs">
             진행 상황 확인
