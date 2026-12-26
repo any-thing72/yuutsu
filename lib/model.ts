@@ -58,7 +58,7 @@ export const defaults = {
   interests:
     "우울증, 역치하 우울증, 무쾌감, 정신적 침체, 무기력, 행동 활성화, 보상 회로, 동기와 의지, 신경가소성, 정신약리학, 인지심리학, 사회적 고립, 외로움, 정신역학, 삶의 의미",
   query: "anhedonia AND depression",
-  limit: 5,
+  limit: 20,
   daily: 1,
   hours: 24,
   model: "gpt-4.1-mini",

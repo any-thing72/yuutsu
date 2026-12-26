@@ -1,0 +1,35 @@
+name: Research and draft
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [library, draft]
+        default: library
+  push:
+    branches: [main]
+    paths: [.github/workflows/edition.yml]
+permissions:
+  contents: read
+concurrency:
+  group: editorial
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || endsWith(github.event.head_commit.message, '[library]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: node --import tsx scripts/edition.ts "$MODE"
+        env:
+          MODE: ${{ inputs.mode || 'library' }}
+          DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          MODEL_RATES: ${{ vars.MODEL_RATES }}
+          OPENAI_API_KEY: ${{ inputs.mode == 'draft' && secrets.OPENAI_API_KEY || '' }}
+          UNPAYWALL_EMAIL: ${{ secrets.UNPAYWALL_EMAIL }}

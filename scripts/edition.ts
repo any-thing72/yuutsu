@@ -1,0 +1,37 @@
+import { sql, json, settings } from "../lib/db";
+import { step } from "../lib/pipeline";
+const lock = await sql.reserve();
+try {
+  const mode = process.argv[2];
+  if (!["library", "draft"].includes(mode))
+    throw Error("Specify library or draft");
+  const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
+  if (!held.ok) throw Error("워커가 실행 중입니다.");
+  const cfg = await settings();
+  const draft = mode === "draft";
+  if (draft && (!cfg.enabled || !process.env.OPENAI_API_KEY))
+    throw Error("자동화와 API 키 확인 필요");
+  if (
+    draft &&
+    (
+      await sql`select 1 from articles where id in (select article_id from article_versions where version=1 and created>=date_trunc('day',now(),'Asia/Seoul')) limit 1`
+    ).length
+  )
+    throw Error("오늘 생성된 기사가 있습니다.");
+  const [job] =
+    await sql`insert into pipeline_jobs(stage,until_stage,context) values(${draft ? 2 : 0},${draft ? 8 : 1},${json({ library: draft })}::text::jsonb) returning id`;
+  for (let i = 0; i < 9; i++) {
+    if (!(await step(undefined, job.id))) break;
+    const [j] =
+      await sql`select stage,status from pipeline_jobs where id=${job.id}`;
+    console.log("Stage", j.stage, j.status);
+    if (j.status !== "대기") {
+      if (j.status !== "완료") process.exitCode = 1;
+      break;
+    }
+  }
+} finally {
+  await lock`select pg_advisory_unlock(24992)`;
+  lock.release();
+  await sql.end();
+}

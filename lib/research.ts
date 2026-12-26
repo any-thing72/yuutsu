@@ -62,21 +62,42 @@ export async function collect(query: string, limit: number) {
     );
     return r.resultList.result as Record<string, any>[];
   };
-  const recent = await search("(" + query + ") AND OPEN_ACCESS:Y sort_date:y");
-  const ranked = ids.length
-    ? await search(
-        "SRC:MED AND (" + ids.map((i) => "EXT_ID:" + i).join(" OR ") + ")",
-      )
-    : [];
+  const open = "(" + query + ") AND OPEN_ACCESS:Y AND IN_PMC:Y";
+  const [recent, relevant, ranked] = await Promise.allSettled([
+    search(open + " sort_date:y"),
+    search(open),
+    ids.length
+      ? search(
+          "SRC:MED AND (" + ids.map((i) => "EXT_ID:" + i).join(" OR ") + ")",
+        )
+      : Promise.resolve([]),
+  ]);
+  const lists = [relevant, recent, ranked].flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+  if (!lists.some((l) => l.length) && relevant.status === "rejected")
+    throw relevant.reason;
+  const priority = (p: Record<string, any>) =>
+    Number(
+      Boolean(
+        p.pmcid &&
+        p.isOpenAccess === "Y" &&
+        /^cc[- ]?(by|0)$/i.test(p.license) &&
+        !/retract|erratum|correction|concern/i.test(
+          JSON.stringify([p.pubTypeList, p.commentCorrectionList, p.title]),
+        ),
+      ),
+    );
   const records = [
     ...new Map(
-      ranked
-        .flatMap((p, i) => [p, recent[i]])
-        .concat(recent)
+      Array.from({ length: limit }, (_, i) => lists.map((l) => l[i]))
+        .flat()
         .filter((p) => p?.title && (p.pmid || p.pmcid || p.doi))
         .map((p) => [p.pmid || p.pmcid || p.doi, p]),
     ).values(),
-  ].slice(0, limit);
+  ]
+    .sort((a, b) => priority(b) - priority(a))
+    .slice(0, limit);
   check(records.length, "검색 결과가 없습니다. 영문 검색식을 확인하세요.");
   const saved = [];
   for (const p of records) saved.push(await remember(p));
@@ -118,6 +139,7 @@ export async function remember(p: Record<string, any>) {
         (!old.pmid && pmid)
       )
         await invalidateReferences(t, old.id);
+      if (old.metadata.flagged) meta.flagged = true;
       await t`update sources set title=${p.title},metadata=${json(meta)}::text::jsonb,doi=coalesce(doi,${doi}),pmid=coalesce(pmid,${pmid}),pmcid=coalesce(pmcid,${pmcid}),acquired=now() where id=${old.id}`;
       return String(old.id);
     }
@@ -164,6 +186,22 @@ export async function acquire(id: string) {
   let rights = String(s.metadata.license || "미확인").toLowerCase(),
     url = null;
   const warnings: string[] = [];
+  const [cached] =
+    await sql`select access,rights from source_documents where source_id=${id} and acquired>now()-interval '7 days' and jsonb_array_length(sections)>0 and rights like 'https%creativecommons.org/%'`;
+  if (
+    cached &&
+    s.metadata.open &&
+    !s.metadata.flagged &&
+    /^cc[- ]?(by|0)$/.test(rights)
+  )
+    return {
+      id,
+      access: cached.access,
+      rights: cached.rights,
+      url,
+      warnings,
+      cached: true,
+    };
   const email = process.env.UNPAYWALL_EMAIL;
   if (email && s.doi) {
     const u = await optionalRecord(
@@ -185,35 +223,24 @@ export async function acquire(id: string) {
     /^cc[- ]?(by|0)$/.test(rights) &&
     !s.metadata.flagged
   ) {
-    const oaXml = await optionalRecord(
-      "https://www.ncbi.nlm.nih.gov/pmc/utils/oa/oa.fcgi?id=" +
-        encodeURIComponent(s.pmcid),
-      warnings,
-      true,
-    );
-    const record = cheerio
-      .load(oaXml ?? "", { xml: true })("record")
-      .first();
-    const retracted = record.attr("retracted") === "yes";
+    const number = String(s.pmcid).replace(/^PMC/i, "");
+    check(/^\d+$/.test(number), "PMC 식별자 확인 필요");
     const flagSource = async () => {
       await sql.begin(async (t) => {
         await invalidateReferences(t, id);
         await t`update sources set metadata=metadata||'{"flagged":true}'::jsonb where id=${id}`;
       });
     };
-    if (retracted) await flagSource();
-    if (
-      !retracted &&
-      (oaXml === null ||
-        (record.attr("id") === s.pmcid &&
-          /^cc[- ]?(by|0)$/i.test(record.attr("license") || "")))
-    ) {
-      const xml =
-        (await optionalRecord(
-          europe + encodeURIComponent(s.pmcid) + "/fullTextXML",
-          warnings,
-          true,
-        )) ?? "";
+    const providers = [
+      ncbi + "efetch.fcgi?db=pmc&retmode=xml&id=" + number,
+      europe + encodeURIComponent(s.pmcid) + "/fullTextXML",
+      "https://pmc.ncbi.nlm.nih.gov/api/oai/v1/mh/?verb=GetRecord&identifier=oai:pubmedcentral.nih.gov:" +
+        number +
+        "&metadataPrefix=pmc",
+    ];
+    for (const provider of providers) {
+      const xml = await optionalRecord(provider, warnings, true);
+      if (!xml) continue;
       const $ = cheerio.load(xml, { xml: true });
       const article = $("article").first();
       const meta = article.children("front").children("article-meta");
@@ -238,28 +265,42 @@ export async function acquire(id: string) {
               $(el).attr("related-article-type") || "",
             ),
           );
-      if (flagged && matches) await flagSource();
+      if (!matches) {
+        warnings.push(new URL(provider).hostname + " 원문 식별자 미확인");
+        continue;
+      }
+      if (flagged) {
+        await flagSource();
+        break;
+      }
       const license =
-        (oaXml === null
-          ? meta.find("permissions > license")
-          : $("license")
-        ).attr("xlink:href") || "";
+        meta.find("permissions > license").attr("xlink:href") || "";
+      if (
+        license &&
+        !/^https?:\/\/creativecommons\.org\/(licenses\/by|publicdomain\/zero)\//i.test(
+          license,
+        )
+      )
+        break;
       if (
         /^https?:\/\/creativecommons\.org\/(licenses\/by|publicdomain\/zero)\//i.test(
           license,
         ) &&
         !flagged &&
-        (oaXml !== null || matches) &&
+        matches &&
         article.children("body").length
       ) {
         rights = license;
-        parts = markup(xml, true);
+        url = provider;
+        parts = markup($.xml(article), true);
         if (parts.length)
-          access = $("body p")
+          access = article
+            .find("body p")
             .toArray()
             .every((el) => parts.some((p) => p.text.includes($(el).text())))
             ? "전문 확보"
             : "일부 본문 확보";
+        if (parts.length) break;
       }
     }
   }
@@ -269,9 +310,7 @@ export async function acquire(id: string) {
     s.metadata.open &&
     !s.metadata.flagged &&
     /^cc[- ]?(by|0)$/.test(rights) &&
-    warnings.some(
-      (w) => w.startsWith("www.ebi.ac.uk ") && !/ HTTP (404|410)$/.test(w),
-    )
+    warnings.some((w) => !/ HTTP (404|410)$/.test(w))
   ) {
     const [prior] =
       await sql`select access, rights from source_documents where source_id=${id} and jsonb_array_length(sections)>0`;

@@ -595,10 +595,10 @@ async function execute(
     },
   };
 }
-export async function step(onFailure?: (stage: number) => void) {
+export async function step(onFailure?: (stage: number) => void, only?: string) {
   const cfg = await settings();
   const [job] =
-    await sql`update pipeline_jobs set status='실행 중',updated=now() where id=(select id from pipeline_jobs where status='대기' order by created limit 1 for update skip locked) returning *`;
+    await sql`update pipeline_jobs set status='실행 중',updated=now() where id=(select id from pipeline_jobs where status='대기' and (${only ?? null}::uuid is null or id=${only ?? null}::uuid) order by created limit 1 for update skip locked) returning *`;
   if (!job) return false;
   const c = job.context as Context;
   const [run] =

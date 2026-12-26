@@ -28,17 +28,23 @@ let ai: unknown,
   ok = true;
 global.fetch = async (url, init) => {
   const u = String(url);
+  if (u.includes("efetch.fcgi") || u.includes("metadataPrefix=pmc"))
+    return new Response(null, { status: 404 });
   if (u.includes("eutils"))
     return ok
       ? Response.json({ esearchresult: { idlist: ["1", "2"] } })
       : new Response("", { status: 503 });
-  if (u.includes("oa.fcgi"))
+  if (u.includes("fullTextXML"))
     return new Response(
-      '<OA><records><record id="' +
-        new URL(u).searchParams.get("id") +
-        '" license="CC BY" retracted="no"/></records></OA>',
+      xml
+        .replace(
+          "<article>",
+          "<article><front><article-meta><article-id pub-id-type='pmc'>" +
+            u.match(/PMC(\d+)/)?.[1] +
+            "</article-id><permissions>",
+        )
+        .replace("<body>", "</permissions></article-meta></front><body>"),
     );
-  if (u.includes("fullTextXML")) return new Response(xml);
   if (u.includes("ebi.ac.uk"))
     return Response.json({ resultList: { result: testRecords } });
   if (u.includes("api.x.com"))
@@ -1044,9 +1050,10 @@ test("PMC 404 checks Europe PMC identity, rights and notices before using text",
       full.replace("<article>", "<article article-type='retraction'>"),
     ]) {
       global.fetch = async (url) =>
-        String(url).includes("oa.fcgi") || !doc
+        String(url).includes("efetch.fcgi") || !doc
           ? new Response(null, { status: 404 })
           : new Response(doc);
+      await sql`update source_documents set acquired=now()-interval '8 days' where source_id=${id}`;
       const result = await acquire(id);
       assert.equal(result?.access, doc === full ? "전문 확보" : "초록만 확보");
       assert.match(result!.warnings[0], /404/);
