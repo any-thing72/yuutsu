@@ -160,6 +160,14 @@ async function Source({ s }: { s: Record<string, any> }) {
     </details>
   );
 }
+function reviewStatus(status: string, job?: string) {
+  return status === "검증 중" &&
+    job &&
+    ["대기", "실행 중", "실패"].includes(job)
+    ? "팩트체크 " + job
+    : status;
+}
+
 async function Review({
   id,
   categories,
@@ -210,6 +218,12 @@ async function Review({
     await sql`select * from channel_posts where article_id=${id} and channel='x'`;
   const [access] =
     await sql`select paid from content_access_policies where article=${id}`;
+  const [job] =
+    a.status === "검증 중"
+      ? await sql`select status from pipeline_jobs where context->>'article'=${id} and context->>'version'=${String(v)} and stage=8 order by created desc limit 1`
+      : [];
+  const pending = job?.status === "대기" || job?.status === "실행 중";
+  const status = reviewStatus(a.status, job?.status);
   const ready =
     facts[0]?.result.pass && ["검토 대기", "발행", "승인"].includes(a.status);
   function controls(channel: string) {
@@ -249,9 +263,23 @@ async function Review({
       {edit}
       <aside className="stack">
         <b>
-          버전 {v}　{a.status}
+          버전 {v}　{status}
         </b>
-        {ready && controls("web")}
+        {pending && (
+          <small>
+            이 버전의 주장과 인용을 논문 원문과 대조합니다. 통과하면 직접 웹
+            승인을 할 수 있어요.
+          </small>
+        )}
+        {ready && (
+          <>
+            <small className="unsaved">
+              수정 중입니다. 저장 후 팩트체크를 통과하면 수정본을 승인할 수
+              있어요.
+            </small>
+            {controls("web")}
+          </>
+        )}
         <ReviewTools id={id} v={v} />
         <h2>근거 자료</h2>
         {refs.map((r) => (
@@ -313,7 +341,7 @@ async function Review({
             <button name="op" value="revise">
               AI 수정 요청
             </button>
-            <button name="op" value="verify">
+            <button name="op" value="verify" disabled={pending}>
               재검증
             </button>
             <button name="op" value="reject">
@@ -600,7 +628,7 @@ export default async function Desk({
     );
   } else if (["", "published", "channels"].includes(tab)) {
     const rows =
-      await sql`select a.*,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by updated desc limit ${n}`;
+      await sql`select a.*,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by updated desc limit ${n}`;
     more = rows.length === n;
     content = (
       <>
@@ -631,7 +659,10 @@ export default async function Desk({
             <span>
               {tab === "channels" ? (
                 <>
-                  웹 {r.published_at ? when(r.published_at) : r.status}
+                  웹{" "}
+                  {r.published_at
+                    ? when(r.published_at)
+                    : reviewStatus(r.status, r.verification)}
                   <br />
                   네이버 {r.np === "true" ? "유료 " : r.np ? "무료 " : ""}
                   {r.posted_at
@@ -654,7 +685,7 @@ export default async function Desk({
                         : "미작성"}
                 </>
               ) : (
-                r.status + " " + (r.reason || "")
+                reviewStatus(r.status, r.verification) + " " + (r.reason || "")
               )}
             </span>
           </Link>

@@ -24,6 +24,7 @@ export function Edit({
   sources: { id: string; title: string }[];
 }) {
   const [d, set] = useState(data);
+  const dirty = JSON.stringify(d) !== JSON.stringify(data);
   function move(i: number, n: number) {
     const blocks = d.blocks.slice();
     const [b] = blocks.splice(i, 1);
@@ -36,7 +37,7 @@ export function Edit({
       blocks: d.blocks.map((b, j) => (i === j ? { ...b, ...p } : b)),
     });
   return (
-    <form action={act} className="stack">
+    <form action={act} className="stack" data-edited={dirty}>
       <input type="hidden" name="draft" value={JSON.stringify(d)} />
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="version" value={v} />
@@ -198,11 +199,11 @@ export function Edit({
         className="primary"
         name="op"
         value="save"
-        disabled={!d.refs.length || !d.blocks.length}
+        disabled={!d.refs.length || !d.blocks.length || (!!id && !dirty)}
       >
         저장 후 재검증
       </button>
-      {id && (
+      {id && dirty && (
         <small>
           저장하면 기존 승인과 예약이 취소되고 공개 중인 기사는 내려갑니다.
         </small>

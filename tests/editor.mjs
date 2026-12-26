@@ -40,6 +40,15 @@ try {
   await page.getByRole("heading", { name: "검토 대기함" }).waitFor();
   await page.locator(".row").filter({ hasText: "Revised" }).first().click();
   await page.getByText("웹 승인", { exact: true }).waitFor();
+  const titleField = page.getByLabel("제목", { exact: true });
+  const originalTitle = await titleField.inputValue();
+  const save = page.getByText("저장 후 재검증", { exact: true });
+  assert.ok(await save.isDisabled());
+  await titleField.fill("수정 중");
+  await page.locator(".unsaved").waitFor();
+  assert.ok(await page.getByText("웹 승인", { exact: true }).isHidden());
+  await titleField.fill(originalTitle);
+  await page.getByText("웹 승인", { exact: true }).waitFor();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 930 });
     await page.evaluate(() => document.fonts.ready);
@@ -179,7 +188,7 @@ try {
   await page.getByLabel("제목", { exact: true }).fill("수정 테스트");
   await page.getByText("저장 후 재검증").click();
   await page
-    .getByText(/버전 .*검증 중/)
+    .getByText(/버전 .*팩트체크 대기/)
     .first()
     .waitFor();
   await page.getByText(/네이버 패키지 버전/).waitFor();

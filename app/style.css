@@ -622,3 +622,14 @@ article a.row:hover {
 .settings-form [role="status"] {
   color: var(--green);
 }
+
+.split > aside .unsaved,
+.split
+  > form[data-edited="true"]
+  ~ aside
+  button:is([value="approve"], [value="publish"]) {
+  display: none;
+}
+.split > form[data-edited="true"] ~ aside .unsaved {
+  display: block;
+}
