@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [library, draft, verify, revision]
+        options: [library, draft, verify, revision, candidates]
         default: library
       article_id:
         description: verify는 기사 ID, revision은 비공개 수정 대기 작업 ID

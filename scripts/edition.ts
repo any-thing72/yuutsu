@@ -4,8 +4,8 @@ import { step } from "../lib/pipeline";
 const lock = await sql.reserve();
 try {
   const mode = process.argv[2];
-  if (!["library", "draft", "verify", "revision"].includes(mode))
-    throw Error("Specify library, draft, verify or revision");
+  if (!["library", "draft", "verify", "revision", "candidates"].includes(mode))
+    throw Error("Specify library, draft, verify, revision or candidates");
   const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
   if (!held.ok) throw Error("워커가 실행 중입니다.");
   const cfg = await settings();
@@ -13,50 +13,64 @@ try {
   const verify = mode === "verify";
   const revision = mode === "revision";
   if (
-    (draft || verify || revision) &&
+    (draft || verify || revision || mode === "candidates") &&
     (!cfg.enabled || !process.env.OPENAI_API_KEY)
   )
     throw Error("자동화와 API 키 확인 필요");
-  if (
-    draft &&
-    (
-      await sql`select 1 from articles where id in (select article_id from article_versions where version=1 and created>=date_trunc('day',now(),'Asia/Seoul')) limit 1`
-    ).length
-  )
-    throw Error("오늘 생성된 기사가 있습니다.");
-  const [target] = verify
-    ? await sql`select id,version from articles where id=${process.env.ARTICLE_ID || ""}::uuid and status='검증 중'`
-    : [];
-  if (verify && !target) throw Error("검증 중인 기사 ID 필요");
-  const [job] = revision
-    ? await sql.begin(async (t) => {
-        const [item] =
-          await t`select j.id,j.context from pipeline_jobs j join articles a on j.context->>'article'=a.id::text
+  if (mode === "candidates") {
+    // Only process existing candidate requests. Never run publication dispatch.
+    const rows =
+      await sql`select id from pipeline_jobs where stage=13 and until_stage=13 and status='대기' order by created limit 10`;
+    for (const row of rows) {
+      await step(() => {
+        process.exitCode = 1;
+      }, row.id);
+      const [job] =
+        await sql`select status from pipeline_jobs where id=${row.id}`;
+      console.log("X candidates", job.status);
+    }
+  } else {
+    if (
+      draft &&
+      (
+        await sql`select 1 from articles where id in (select article_id from article_versions where version=1 and created>=date_trunc('day',now(),'Asia/Seoul')) limit 1`
+      ).length
+    )
+      throw Error("오늘 생성된 기사가 있습니다.");
+    const [target] = verify
+      ? await sql`select id,version from articles where id=${process.env.ARTICLE_ID || ""}::uuid and status='검증 중'`
+      : [];
+    if (verify && !target) throw Error("검증 중인 기사 ID 필요");
+    const [job] = revision
+      ? await sql.begin(async (t) => {
+          const [item] =
+            await t`select j.id,j.context from pipeline_jobs j join articles a on j.context->>'article'=a.id::text
        where j.id=${process.env.ARTICLE_ID || ""}::uuid and j.status='수정 대기' and j.stage=8 and j.until_stage=8
        and a.status='수정 요청' and a.version=(j.context->>'version')::int
        and not exists(select 1 from published where id=a.id)
        and not exists(select 1 from editorial_approvals where article_id=a.id and revoked is null)
        for update of j,a`;
-        if (!item) throw Error("수정 대기 작업과 원고 버전을 확인하세요.");
-        const ctx = item.context;
-        const result = await save(
-          t,
-          ctx.revisionDraft,
-          ctx.article,
-          ctx.version,
-        );
-        await t`update pipeline_jobs set status='대기',context=${json(result)}::text::jsonb,updated=now() where id=${item.id}`;
-        return [item];
-      })
-    : await sql`insert into pipeline_jobs(stage,until_stage,context) values(${verify ? 8 : draft ? 2 : 0},${draft || verify ? 8 : 1},${json(verify ? { article: target.id, version: target.version } : { library: draft })}::text::jsonb) returning id`;
-  for (let i = 0; i < 9; i++) {
-    if (!(await step(undefined, job.id))) break;
-    const [j] =
-      await sql`select stage,status from pipeline_jobs where id=${job.id}`;
-    console.log("Stage", j.stage, j.status);
-    if (j.status !== "대기") {
-      if (j.status !== "완료") process.exitCode = 1;
-      break;
+          if (!item) throw Error("수정 대기 작업과 원고 버전을 확인하세요.");
+          const ctx = item.context;
+          const result = await save(
+            t,
+            ctx.revisionDraft,
+            ctx.article,
+            ctx.version,
+          );
+          await t`update pipeline_jobs set status='대기',context=${json(result)}::text::jsonb,updated=now() where id=${item.id}`;
+          return [item];
+        })
+      : await sql`insert into pipeline_jobs(stage,until_stage,context) values(${verify ? 8 : draft ? 2 : 0},${draft || verify ? 8 : 1},${json(verify ? { article: target.id, version: target.version } : { library: draft })}::text::jsonb) returning id`;
+    for (let i = 0; i < 9; i++) {
+      if (!(await step(undefined, job.id))) break;
+      const [j] =
+        await sql`select stage,status from pipeline_jobs where id=${job.id}`;
+      console.log("Stage", j.stage, j.status);
+      if (j.status !== "대기") {
+        if (j.status !== "완료") process.exitCode = 1;
+        break;
+      }
     }
   }
 } finally {
