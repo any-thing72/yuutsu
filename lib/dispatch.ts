@@ -1,4 +1,4 @@
-import { xToken } from "./x-oauth";
+import { xToken, xEnabled } from "./x-oauth";
 import { pendingPackages } from "./package";
 import { sql, settings, json } from "./db";
 import { release, check, xPosts, enqueue } from "./editor";
@@ -33,7 +33,7 @@ async function send(
 }
 export async function dispatch(xOnly = false, only?: string) {
   const [job] =
-    await sql`update publication_jobs set status='발행 중',started_at=now() where id=(select id from publication_jobs where (${only ?? null}::uuid is null or id=${only ?? null}::uuid) and channel in ('web','x') and (channel='x' or not ${xOnly}::boolean) and (channel='web' or ${process.env.X_ENABLED === "1"}::boolean) and due<=now() and status='예약' order by due limit 1 for update skip locked) returning *`;
+    await sql`update publication_jobs set status='발행 중',started_at=now() where id=(select id from publication_jobs where (${only ?? null}::uuid is null or id=${only ?? null}::uuid) and channel in ('web','x') and (channel='x' or not ${xOnly}::boolean) and (channel='web' or ${xEnabled()}::boolean) and due<=now() and status='예약' order by due limit 1 for update skip locked) returning *`;
   if (!job) return false;
   let uncertain = false;
   const id = job.article_id;
@@ -82,7 +82,7 @@ export async function tick(xOnly = false) {
     const [r] = await lock`select pg_try_advisory_lock(24992) ok`;
     if (!r.ok) return;
     if (xOnly) {
-      if (process.env.X_ENABLED !== "1") return;
+      if (!xEnabled()) return;
       await sql`update publication_jobs set status='확인 필요',error='워커 중단' where channel='x' and status='발행 중' and (started_at is null or started_at<now()-interval '10 minutes')`;
       await sql`update x_posts set state='확인 필요',failure='전송 중 워커 중단' where state='발행 중' and updated<now()-interval '10 minutes'`;
       while (await dispatchNote()) {}
@@ -132,7 +132,7 @@ export async function tick(xOnly = false) {
 }
 
 export async function dispatchNote(only?: string) {
-  if (process.env.X_ENABLED !== "1") return false;
+  if (!xEnabled()) return false;
   const [p] =
     await sql`update x_posts set state='발행 중',updated=now() where id=(select id from x_posts where state='예약' and due<=now() and (${only ?? null}::uuid is null or id=${only ?? null}::uuid) order by due limit 1 for update skip locked) returning *`;
   if (!p) return false;

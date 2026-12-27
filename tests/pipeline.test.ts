@@ -1214,3 +1214,19 @@ test("dispatch accepts a fresh ticket only once and ignores request targets", as
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 401]);
   assert.equal((await results.find((r) => r.ok)!.json()).clock, true);
 });
+test("production X opt-in is scoped and respects explicit disable", async () => {
+  const { xEnabled } = await import("../lib/x-oauth");
+  const env = {
+    ...process.env,
+    X_ENABLED: undefined,
+    VERCEL_ENV: "production",
+    SITE_URL: "https://yuutsu.vercel.app",
+    X_CLIENT_ID: "test",
+    X_CLIENT_SECRET: "test",
+  };
+  assert.equal(xEnabled(env), true);
+  assert.equal(xEnabled({ ...env, X_ENABLED: "0" }), false);
+  assert.equal(xEnabled({ ...env, VERCEL_ENV: "preview" }), false);
+  assert.equal(xEnabled({ ...env, SITE_URL: "https://example.org" }), false);
+  assert.equal(xEnabled({ ...env, X_CLIENT_SECRET: "" }), false);
+});

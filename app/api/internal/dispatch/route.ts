@@ -1,3 +1,4 @@
+import { xEnabled } from "../../../../lib/x-oauth";
 import { sql } from "../../../../lib/db";
 import { dispatch, dispatchNote } from "../../../../lib/dispatch";
 
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     returning kind,target`;
   if (!ticket) return new Response(null, { status: 401 });
   const enabled =
-    process.env.X_ENABLED === "1" &&
+    xEnabled() &&
     !!process.env.X_CLIENT_ID &&
     !!process.env.X_CLIENT_SECRET &&
     !!process.env.SITE_URL;
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
     return Response.json({
       clock: true,
       xConfigured: enabled,
-      publishing: process.env.X_ENABLED === "1",
+      publishing: xEnabled(),
       explicit: process.env.X_ENABLED !== undefined,
       clientId: !!process.env.X_CLIENT_ID,
       secret: !!process.env.X_CLIENT_SECRET,

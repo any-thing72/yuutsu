@@ -88,9 +88,18 @@ export async function connectX(code: string, verifier: string) {
   });
   await sql`insert into x_oauth_tokens(ciphertext,expires_at) values(${t.ciphertext},${t.expires}) on conflict(singleton) do update set ciphertext=excluded.ciphertext,expires_at=excluded.expires_at,connected_at=now()`;
 }
+// Owner opt-in for the production deployment only. Explicit settings take priority.
+export function xEnabled(env: NodeJS.ProcessEnv = process.env) {
+  if (env.X_ENABLED !== undefined) return env.X_ENABLED === "1";
+  return (
+    env.VERCEL_ENV === "production" &&
+    env.SITE_URL === "https://yuutsu.vercel.app" &&
+    !!env.X_CLIENT_ID &&
+    !!env.X_CLIENT_SECRET
+  );
+}
 export async function xToken(): Promise<string> {
-  if (process.env.X_ENABLED !== "1")
-    throw Error("X_ENABLED 설정 필요 · 수동 복사 가능");
+  if (!xEnabled()) throw Error("X_ENABLED 설정 필요 · 수동 복사 가능");
   if (
     !process.env.X_CLIENT_ID &&
     !process.env.X_CLIENT_SECRET &&
