@@ -1,6 +1,10 @@
 name: Editorial worker
 on:
   workflow_dispatch:
+    inputs:
+      x_post:
+        description: 승인된 예약 X 게시물 하나만 처리할 때 입력하는 원고 ID
+        type: string
   schedule:
     - cron: '*/15 * * * *'
 permissions:
@@ -36,6 +40,7 @@ jobs:
       - run: npm run worker
         if: steps.config.outputs.skip != 'true'
         env:
+          X_POST_ID: ${{ inputs.x_post }}
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           SITE_URL: ${{ vars.SITE_URL || 'https://yuutsu.vercel.app' }}
           X_ONLY: ${{ vars.WORKER_ENABLED != '1' && '1' || '0' }}

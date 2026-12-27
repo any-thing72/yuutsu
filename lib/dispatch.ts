@@ -131,10 +131,10 @@ export async function tick(xOnly = false) {
   }
 }
 
-export async function dispatchNote() {
+export async function dispatchNote(only?: string) {
   if (process.env.X_ENABLED !== "1") return false;
   const [p] =
-    await sql`update x_posts set state='발행 중' where id=(select id from x_posts where state='예약' and due<=now() order by due limit 1 for update skip locked) returning *`;
+    await sql`update x_posts set state='발행 중' where id=(select id from x_posts where state='예약' and due<=now() and (${only ?? null}::uuid is null or id=${only ?? null}::uuid) order by due limit 1 for update skip locked) returning *`;
   if (!p) return false;
   let uncertain = false;
   try {
