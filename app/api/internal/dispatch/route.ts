@@ -19,7 +19,15 @@ export async function POST(request: Request) {
     !!process.env.X_CLIENT_SECRET &&
     !!process.env.SITE_URL;
   if (ticket.kind === "probe")
-    return Response.json({ clock: true, xConfigured: enabled });
+    return Response.json({
+      clock: true,
+      xConfigured: enabled,
+      publishing: process.env.X_ENABLED === "1",
+      explicit: process.env.X_ENABLED !== undefined,
+      clientId: !!process.env.X_CLIENT_ID,
+      secret: !!process.env.X_CLIENT_SECRET,
+      site: !!process.env.SITE_URL,
+    });
   if (ticket.kind === "post" && !enabled)
     return new Response(null, { status: 503 });
   const claimed =
