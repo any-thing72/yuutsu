@@ -780,7 +780,10 @@ test("X independent safety, duplication, ratio, approval, ambiguous delivery and
   await doX("schedule", { ...schedule, revision: "2" });
   x = 201;
   remoteX = "777";
-  await dispatchNote();
+  assert.deepEqual(
+    (await Promise.all([dispatchNote(id), dispatchNote(id)])).sort(),
+    [false, true],
+  );
   assert.equal(await dispatchNote(), false);
   await doX("metrics", { id, revision: "2", likes: "0", views: "105" });
   const [row] = await sql`select * from x_posts where id=${id}`;
@@ -1191,4 +1194,23 @@ test("scheduled collection releases unique queue slot on both success and failur
   } finally {
     ok = true;
   }
+});
+test("dispatch accepts a fresh ticket only once and ignores request targets", async () => {
+  const { POST } = await import("../app/api/internal/dispatch/route");
+  const [a, b] =
+    await sql`insert into editorial_private.dispatch_tickets(kind,created_at)
+    values('probe',now()),('probe',now()-interval '2 minutes') returning ticket`;
+  const use = (ticket: string) =>
+    POST(
+      new Request("https://example.org/api/internal/dispatch", {
+        method: "POST",
+        headers: { authorization: "Bearer " + ticket },
+        body: '{"kind":"post"}',
+      }),
+    );
+  assert.equal((await use("invalid")).status, 401);
+  assert.equal((await use(b.ticket)).status, 401);
+  const results = await Promise.all([use(a.ticket), use(a.ticket)]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 401]);
+  assert.equal((await results.find((r) => r.ok)!.json()).clock, true);
 });

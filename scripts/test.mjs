@@ -41,6 +41,11 @@ try {
       readFileSync("supabase/migrations/202609070001_x_oauth.sql", "utf8"),
     )
     .simple();
+  await test
+    .unsafe(
+      readFileSync("supabase/migrations/202609080001_dispatch.sql", "utf8"),
+    )
+    .simple();
   await test.end();
   const r = spawnSync(
     process.execPath,

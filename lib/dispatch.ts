@@ -31,9 +31,9 @@ async function send(
   check(/^\d+$/.test(data.data?.id), "X 결과 ID 확인 필요");
   return "https://x.com/i/status/" + data.data.id;
 }
-export async function dispatch(xOnly = false) {
+export async function dispatch(xOnly = false, only?: string) {
   const [job] =
-    await sql`update publication_jobs set status='발행 중' where id=(select id from publication_jobs where channel in ('web','x') and (channel='x' or not ${xOnly}::boolean) and (channel='web' or ${process.env.X_ENABLED === "1"}::boolean) and due<=now() and status='예약' order by due limit 1 for update skip locked) returning *`;
+    await sql`update publication_jobs set status='발행 중',started_at=now() where id=(select id from publication_jobs where (${only ?? null}::uuid is null or id=${only ?? null}::uuid) and channel in ('web','x') and (channel='x' or not ${xOnly}::boolean) and (channel='web' or ${process.env.X_ENABLED === "1"}::boolean) and due<=now() and status='예약' order by due limit 1 for update skip locked) returning *`;
   if (!job) return false;
   let uncertain = false;
   const id = job.article_id;
@@ -83,17 +83,17 @@ export async function tick(xOnly = false) {
     if (!r.ok) return;
     if (xOnly) {
       if (process.env.X_ENABLED !== "1") return;
-      await sql`update publication_jobs set status='확인 필요',error='워커 중단' where channel='x' and status='발행 중'`;
-      await sql`update x_posts set state='확인 필요',failure='전송 중 워커 중단' where state='발행 중'`;
+      await sql`update publication_jobs set status='확인 필요',error='워커 중단' where channel='x' and status='발행 중' and (started_at is null or started_at<now()-interval '10 minutes')`;
+      await sql`update x_posts set state='확인 필요',failure='전송 중 워커 중단' where state='발행 중' and updated<now()-interval '10 minutes'`;
       while (await dispatchNote()) {}
       while (await dispatch(true)) {}
       return;
     }
     await sql`update agent_runs set status='실패',error='워커 중단' where status='실행 중'`;
     await sql`update pipeline_jobs set status='실패',error='워커 중단' where status='실행 중'`;
-    await sql`update publication_jobs set status='확인 필요',error='워커 중단' where status='발행 중'`;
+    await sql`update publication_jobs set status='확인 필요',error='워커 중단' where status='발행 중' and (started_at is null or started_at<now()-interval '10 minutes')`;
 
-    await sql`update x_posts set state='확인 필요',failure='전송 중 워커 중단' where state='발행 중'`;
+    await sql`update x_posts set state='확인 필요',failure='전송 중 워커 중단' where state='발행 중' and updated<now()-interval '10 minutes'`;
     const cfg = await settings();
     if (cfg.enabled && process.env.OPENAI_API_KEY) await autoBrief();
     while (await dispatchNote()) {}
@@ -134,7 +134,7 @@ export async function tick(xOnly = false) {
 export async function dispatchNote(only?: string) {
   if (process.env.X_ENABLED !== "1") return false;
   const [p] =
-    await sql`update x_posts set state='발행 중' where id=(select id from x_posts where state='예약' and due<=now() and (${only ?? null}::uuid is null or id=${only ?? null}::uuid) order by due limit 1 for update skip locked) returning *`;
+    await sql`update x_posts set state='발행 중',updated=now() where id=(select id from x_posts where state='예약' and due<=now() and (${only ?? null}::uuid is null or id=${only ?? null}::uuid) order by due limit 1 for update skip locked) returning *`;
   if (!p) return false;
   let uncertain = false;
   try {
