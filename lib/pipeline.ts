@@ -12,6 +12,8 @@ import { xSourceEligible, sourceInfo, recentX, candidates, logX } from "./x";
 type Context = {
   library?: boolean;
   rejectedQuestion?: string;
+  // Present only for jobs that discover their own topic and produce a draft.
+  attempts?: { question: string; score?: number; reason: string }[];
   draftAfterCollection?: boolean;
   legacy?: string;
   source?: string;
@@ -408,7 +410,7 @@ async function execute(
     const [a] = await sql`select version from articles where id=${c.article}`;
     c.version = a.version;
   }
-  const [topic] = c.topic
+  const [topic] = c.topic && stage !== 2
     ? await sql`select * from topics where id=${c.topic}`
     : [];
   const [version] = c.article
@@ -437,6 +439,7 @@ async function execute(
         (
           await sql`select source_id from source_documents d join sources s on s.id=d.source_id where not (s.metadata ? 'editorial') order by d.acquired desc limit ${cfg.limit}`
         ).map((r) => r.source_id);
+  if (stage === 2 && until >= 5 && !article) c.attempts ??= [];
   if (c.library && stage === 2) {
     ids = await libraryIds(cfg.limit);
     check(ids.length >= 2, "검증 가능한 서로 다른 본문 자료가 2편 필요합니다.");
@@ -497,6 +500,12 @@ async function execute(
                   이전질문: c.rejectedQuestion,
                 }
               : {}),
+            ...(stage === 2 && c.attempts?.length
+              ? {
+                  제외한후보: c.attempts,
+                  편집지시: "앞서 제외한 질문과 다른 현상이나 연구 방법을 고른다. 표현만 바꾸지 않는다. 두 자료가 같은 질문에 직접 답하는지 확인하고, 일상에서 그 차이가 드러나는 장면을 찾는다.",
+                }
+              : {}),
             interests: cfg.interests,
             categories: cfg.categories,
             feedback:
@@ -504,7 +513,7 @@ async function execute(
               (await sql`select body from editorial_feedback order by created desc limit 8`),
             existing:
               stage <= 3
-                ? await sql`select title from articles union select question from topics where id is distinct from ${c.topic || null}`
+                ? await sql`select title from articles union select question from topics where id is distinct from ${stage === 2 ? null : c.topic || null}`
                 : undefined,
             docs: docs.map((d) =>
               excerpts(
@@ -604,8 +613,20 @@ async function execute(
           await t`insert into topic_sources values(${row.id},${id})`;
       } else if (stage === 3) {
         const result = score(raw, cfg, web?.length);
+        if (c.attempts?.some((a) => a.question.trim() === topic.question.trim())) {
+          result.duplicate = true;
+          result.accepted = false;
+          result.reason = "같은 작업에서 이미 제외한 질문입니다.";
+        }
         await t`update topics set evaluation=${json(result)}::text::jsonb where id=${c.topic!}`;
-        if (!result.accepted) return "선정 제외";
+        if (!result.accepted) {
+          c.attempts?.push({
+            question: topic.question,
+            score: result.total,
+            reason: result.reason.slice(0, 400),
+          });
+          return "선정 제외";
+        }
       } else if (stage === 4) {
         c.ids = ids;
         c.research = z
@@ -617,7 +638,10 @@ async function execute(
           .parse(raw);
         for (const id of ids)
           await t`insert into topic_sources values(${c.topic!},${id}) on conflict do nothing`;
-        if (!raw.sufficient) return "근거 부족";
+        if (!raw.sufficient) {
+          c.attempts?.push({ question: topic.question, reason: "심층 조사 근거 부족" });
+          return "근거 부족";
+        }
       } else if (stage === 5 || stage === 6) {
         const data = draft.parse(stage === 5 ? raw : raw.article);
         check(
@@ -625,6 +649,12 @@ async function execute(
             data.refs.every((r) => docs.some((d) => d.id === r.id)),
           "분류 또는 참고문헌 오류",
         );
+        if (stage === 5 && !c.article) {
+          // Concurrent manual and scheduled runs must share the same daily slot.
+          await t`select pg_advisory_xact_lock(24997)`;
+          const [today] = await t`select count(*) n from article_versions where version=1 and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
+          if (Number(today.n) >= cfg.daily) return "일일 한도 도달";
+        }
         if (stage === 5)
           check(
             new Set(data.refs.map((r) => r.id)).size >= 2,
@@ -734,6 +764,20 @@ async function execute(
     },
   };
 }
+// Bound automatic retries independently from the existing daily/monthly spend caps.
+function retryTopic(stage: number, until: number, stop: unknown, c: Context) {
+  if (
+    until < 5 || c.article || !c.attempts || c.attempts.length >= 5 ||
+    !((stage === 3 && stop === "선정 제외") || (stage === 4 && stop === "근거 부족"))
+  ) return false;
+  // Keep the previous topic as the queue key until the next one is persisted.
+  c.library = true;
+  delete c.ids;
+  delete c.research;
+  delete c.rejectedQuestion;
+  return true;
+}
+
 export async function step(onFailure?: (stage: number) => void, only?: string) {
   const cfg = await settings();
   const [job] =
@@ -746,10 +790,11 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
     const result = await execute(job.stage, c, run.id, cfg, job.until_stage);
     await sql.begin(async (t) => {
       const stop = await result.apply?.(t);
-      const retry = job.stage === 2 && stop === "주제 재선정";
+      const rediscover = retryTopic(job.stage, job.until_stage, stop, c);
+      const retry = rediscover || (job.stage === 2 && stop === "주제 재선정");
       const next = !stop && job.stage < job.until_stage;
       await t`update agent_runs set status=${stop || "완료"},output=${json(result.out)}::text::jsonb where id=${run.id}`;
-      await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${job.stage + Number(next)},status=${retry ? "대기" : stop || (next ? "대기" : "완료")},updated=now() where id=${job.id}`;
+      await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${rediscover ? 2 : job.stage + Number(next)},status=${retry ? "대기" : stop || (next ? "대기" : "완료")},updated=now() where id=${job.id}`;
       if (!next && c.draftAfterCollection && job.until_stage === 1)
         await enqueue(2, 8, { library: true }, t);
     });

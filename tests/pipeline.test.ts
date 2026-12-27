@@ -1183,6 +1183,27 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
     });
     await advance(ratings);
     await advance({ analysis: "A", limitations: "L", sufficient: true });
+    // Rejected scores start a new question, not another rating of the same one.
+    await enqueue(2, 8, { library: true });
+    const low = { ...ratings, ratings: [0.7, 0.9, 0.6, 0.8, 0.65] };
+    await advance({ ...single, ids, question: "Low?" });
+    const first = await advance(low);
+    assert.equal(first.attempts[0].score, 74.5);
+    assert.equal(first.ids, undefined);
+    await advance({ ...single, ids, question: "Low?" });
+    const repeated = await advance(ratings);
+    assert.equal(repeated.attempts.length, 2);
+    await advance({ ...single, ids, question: "Different?" });
+    await advance(ratings);
+    await advance({ analysis: "A", limitations: "L", sufficient: false });
+    for (const question of ["Fourth?", "Fifth?"]) {
+      await advance({ ...single, ids, question });
+      await advance(low);
+    }
+    const [last] = await sql`select status,context from pipeline_jobs order by created desc limit 1`;
+    assert.equal(last.status, "선정 제외");
+    assert.equal(last.context.attempts.length, 5);
+    assert.equal(last.context.article, undefined);
     assert.equal(external, 0);
   } finally {
     global.fetch = original;

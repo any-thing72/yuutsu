@@ -62,7 +62,7 @@ try {
           return [item];
         })
       : await sql`insert into pipeline_jobs(stage,until_stage,context) values(${verify ? 8 : draft ? 2 : 0},${draft || verify ? 8 : 1},${json(verify ? { article: target.id, version: target.version } : { library: draft })}::text::jsonb) returning id`;
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < (draft ? 32 : 9); i++) {
       if (!(await step(undefined, job.id))) break;
       const [j] =
         await sql`select stage,status from pipeline_jobs where id=${job.id}`;
