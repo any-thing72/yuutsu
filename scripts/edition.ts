@@ -68,7 +68,8 @@ try {
         await sql`select stage,status from pipeline_jobs where id=${job.id}`;
       console.log("Stage", j.stage, j.status);
       if (j.status !== "대기") {
-        if (j.status !== "완료") process.exitCode = 1;
+        if (!["완료", "근거 부족", "선정 제외"].includes(j.status))
+          process.exitCode = 1;
         break;
       }
     }

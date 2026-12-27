@@ -1150,7 +1150,29 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
       if (!String(url).includes("openai.com")) external++;
       return original(url, opts);
     };
+    const single = {
+      question: "Only one?",
+      ids: [ids[0]],
+      search: "test",
+      knowledge: "k",
+      value: "v",
+      difference: "d",
+    };
+    await enqueue(2, 2, { library: true });
+    await advance({ ...single, ids: null });
+    await advance({ ...single, ids: [ids[0], ids[0]] });
+    assert.equal(
+      (
+        await sql`select status from pipeline_jobs order by created desc limit 1`
+      )[0].status,
+      "근거 부족",
+    );
+    assert.equal(
+      (await sql`select 1 from topics where question='Only one?'`).length,
+      0,
+    );
     await enqueue(2, 4, { library: true });
+    assert.equal((await advance(single)).rejectedQuestion, single.question);
     await advance({
       ids,
       question: "Archive?",

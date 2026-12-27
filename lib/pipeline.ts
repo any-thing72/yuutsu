@@ -11,6 +11,7 @@ import { prepare, verified } from "./naver";
 import { xSourceEligible, sourceInfo, recentX, candidates, logX } from "./x";
 type Context = {
   library?: boolean;
+  rejectedQuestion?: string;
   draftAfterCollection?: boolean;
   legacy?: string;
   source?: string;
@@ -47,7 +48,7 @@ const articleFormat =
 const prompts = [
   "",
   "",
-  '본문이 있는 출처 중 공통된 질문에 답할 수 있는 서로 다른 2~3개의 자료를 선택하고 ids에 정확히 복사하라. 치료나 진단 대신 자료와 연관된 일상 경험, 개념과 연구방법의 차이에 주목하라. 편집자의 평가와 기존 기록은 내부 참고용이다. 질문은 한글 45자 이내로 일상의 구체적인 현상 한 가지에만 집중한다. 여러 요인의 나열, 연구 전반의 요약, 기획 용어 금지. 흥미로운 측정 방법 한 가지 또는 상반된 두 관찰을 우선한다. knowledge에는 선택한 자료 두세 편으로 확인한 핵심만 두 문장으로 쓴다. 흔한 조언과 상식을 피하고 관심 분야에 맞는 낯선 질문 하나를 제안. {"question":"","knowledge":"핵심 지식","value":"독자 가치","difference":"차별점","search":"추가 연구용 영문 PubMed 검색식","ids":["관련 자료 UUID"]}',
+  '먼저 서로 다른 두 논문이 공통으로 다룬 현상이나 측정 방법을 고른 뒤 두 논문 모두 답할 수 있는 질문을 정한다. 한 논문에서만 다룬 세부 현상은 피한다. 선택한 자료 2~3편의 서로 다른 id를 ids에 정확히 복사한다. knowledge에 각 논문이 뒷받침하는 내용을 각각 담는다. 자료를 억지로 연결하지 말고, 공통 질문이 없고 출력 형식이 허용하면 ids를 null로 두고 value에 이유를 적는다. 치료나 진단 대신 자료와 연관된 일상 경험, 개념과 연구방법의 차이에 주목하라. 편집자의 평가와 기존 기록은 내부 참고용이다. 질문은 한글 45자 이내로 일상의 구체적인 현상 한 가지에만 집중한다. 여러 요인의 나열, 연구 전반의 요약, 기획 용어 금지. 흥미로운 측정 방법 한 가지 또는 상반된 두 관찰을 우선한다. knowledge에는 선택한 자료 두세 편으로 확인한 핵심만 두 문장으로 쓴다. 흔한 조언과 상식을 피하고 관심 분야에 맞는 낯선 질문 하나를 제안. {"question":"","knowledge":"핵심 지식","value":"독자 가치","difference":"차별점","search":"추가 연구용 영문 PubMed 검색식","ids":["첫 자료 UUID","둘째 자료 UUID"]}',
   '기발행 및 제작 중 제목과 비교. web이 비어 있으면 외부 콘텐츠와의 차별성을 확인했다고 쓰지 마라. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
   '문헌고찰과 메타분석, 대조군 연구를 우선하되 상충하는 결과 포함. 각 출처의 표본, 설계, 효과크기와 불확실성, 일반화 한계, 상관과 인과, 일치와 불일치, 근거 위치를 검토. {"analysis":"자료별 심층 분석","sufficient":true,"limitations":"한계"}',
   "하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 원문의 어순을 따라 번역하거나 초록을 요약하지 않는다. 연구자가 무엇을 묻고 어떻게 비교했는지 구체적인 한국어 동사로 풀어 쓴다. 한계는 해당 근거 옆에서 설명한다. 마지막 한두 문장은 제목의 질문에 답한다. 도입의 일상 사례를 다시 보면 무엇이 다르게 보이는지 보여주되, 자료가 뒷받침하는 범위에서만 결론을 낸다. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 서로 다른 출처의 실제 UUID를 2개 이상 복사하라. 서로 다른 표본의 결과를 혼동하지 않는다. 제목은 질문 하나, 문단은 1~3문장씩. 논문 UUID는 본문에 쓰지 않는다. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
@@ -134,7 +135,7 @@ async function generate(
   cfg: Config,
   stage: number,
   input: string,
-  anchors?: { sentences: string[]; passages: string[] },
+  anchors?: { sentences: string[]; passages: string[]; sources?: string[] },
 ) {
   check(cfg.enabled, "자동화가 꺼져 있습니다.");
   check(process.env.OPENAI_API_KEY, "OPENAI_API_KEY가 없습니다.");
@@ -489,6 +490,13 @@ async function execute(
               stage >= 10
                 ? await sql`select id,data->>'title' title,data->>'category' category from published order by published_at desc limit 100`
                 : undefined,
+            ...(stage === 2 && c.rejectedQuestion
+              ? {
+                  재선정:
+                    "이전 질문은 근거가 부족했습니다. 다른 질문을 찾으세요.",
+                  이전질문: c.rejectedQuestion,
+                }
+              : {}),
             interests: cfg.interests,
             categories: cfg.categories,
             feedback:
@@ -539,14 +547,16 @@ async function execute(
     }
   }
   const anchors =
-    stage === 8 && "docs" in input && input.docs
-      ? {
-          sentences: Object.keys(sentences),
-          passages: input.docs.flatMap((d) =>
-            d.sections.map((s: RecordData) => s.passage),
-          ),
-        }
-      : undefined;
+    stage === 2 && c.library
+      ? { sources: docs.map((d) => String(d.id)), sentences: [], passages: [] }
+      : stage === 8 && "docs" in input && input.docs
+        ? {
+            sentences: Object.keys(sentences),
+            passages: input.docs.flatMap((d) =>
+              d.sections.map((s: RecordData) => s.passage),
+            ),
+          }
+        : undefined;
   await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] })}::text::jsonb where id=${run}`;
   const raw = await generate(run, cfg, stage, json(input), anchors);
   return {
@@ -571,9 +581,17 @@ async function execute(
         );
       if (stage >= 10) return plan(t, raw, c.kind!, docs, c.article);
       if (stage === 2) {
+        if (
+          c.library &&
+          (raw.ids === null ||
+            (Array.isArray(raw.ids) && new Set(raw.ids).size < 2))
+        ) {
+          if (c.rejectedQuestion) return "근거 부족";
+          c.rejectedQuestion = text.parse(raw.question);
+          return "주제 재선정";
+        }
         const p = proposal.parse(raw);
-        if (c.library)
-          check(new Set(p.ids).size >= 2, "연결할 본문 자료가 더 필요합니다.");
+        p.ids = [...new Set(p.ids)];
         check(
           p.ids.every((id) => docs.some((d) => d.id === id)),
           "출처에 없는 식별자",
@@ -728,9 +746,10 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
     const result = await execute(job.stage, c, run.id, cfg, job.until_stage);
     await sql.begin(async (t) => {
       const stop = await result.apply?.(t);
+      const retry = job.stage === 2 && stop === "주제 재선정";
       const next = !stop && job.stage < job.until_stage;
       await t`update agent_runs set status=${stop || "완료"},output=${json(result.out)}::text::jsonb where id=${run.id}`;
-      await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${job.stage + Number(next)},status=${stop || (next ? "대기" : "완료")},updated=now() where id=${job.id}`;
+      await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${job.stage + Number(next)},status=${retry ? "대기" : stop || (next ? "대기" : "완료")},updated=now() where id=${job.id}`;
       if (!next && c.draftAfterCollection && job.until_stage === 1)
         await enqueue(2, 8, { library: true }, t);
     });

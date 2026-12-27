@@ -54,8 +54,17 @@ const forms: Record<number, z.ZodObject> = {
 };
 export function outputFormat(
   stage: number,
-  anchors?: { sentences: string[]; passages: string[] },
+  anchors?: { sentences: string[]; passages: string[]; sources?: string[] },
 ) {
+  // Discovery can decline when no pair answers the same question.
+  if (stage === 2 && anchors?.sources?.length) {
+    return zodTextFormat(
+      forms[2].extend({
+        ids: z.array(z.enum(anchors.sources)).min(2).max(3).nullable(),
+      }),
+      "library_question",
+    );
+  }
   if (stage === 8 && anchors) {
     const schema = forms[8].extend({
       claims: z.array(
