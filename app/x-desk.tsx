@@ -1,3 +1,4 @@
+import { CandidateRefresh } from "./candidate-refresh";
 import { SettingsForm } from "./settings-form";
 import { DeskLink } from "./desk-link";
 import Link from "next/link";
@@ -428,12 +429,20 @@ export async function XDesk({
           <Choices articles={articles} p={{ kind: plan.next }} />
           {button("brief", "게시물 후보 생성", true)}
         </form>
+        {rows.some((r) => ["대기", "실행 중"].includes(r.status)) && (
+          <CandidateRefresh
+            running={rows.some((r) => r.status === "실행 중")}
+          />
+        )}
         {rows.map((r) => (
           <section key={r.id}>
             <strong>
               {r.context.kind}　{r.context.subject}　{r.status}
             </strong>
-            <p>{r.error}</p>
+            {["대기", "실행 중"].includes(r.status) && (
+              <small>　{date(r.created)} 요청</small>
+            )}
+            {r.error && <p>{r.error}</p>}
             {r.status === "완료" &&
               r.output.choices.map((c: Row, i: number) => (
                 <Link
