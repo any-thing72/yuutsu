@@ -54,3 +54,19 @@ npm run dev
 ## API와 배포
 
 [운영 가이드](OPERATIONS.md)에 학술 API, 모델 비용, X, 워커 예약, Vercel 배포, 테스트 결과와 제한사항을 정리했다.
+
+### 예약 발행 시계
+
+Supabase에서는 202609080001 마이그레이션과 서버 배포 후 202609080002를 적용한다. 다른 프로젝트에서는 먼저 두 번째 파일의 운영 URL을 해당 프로젝트의 고정 HTTPS 주소로 변경한다. 일반 로컬 PostgreSQL 테스트는 첫 파일까지만 사용한다.
+
+- Supabase Cron의 `yuutsu-dispatch`가 매분 웹과 X 예약을 조회한다. 실행 대상이 있을 때만 pg_net으로 Vercel을 호출하며, 하루 한 번 연결 점검 요청도 보낸다. 한 번에 최대 10건이다. 지연이나 장애가 있으면 다음 회차에서 남은 예약을 확인한다.
+- Vercel에 DATABASE_URL, SITE_URL, X_ENABLED=1, X_CLIENT_ID, X_CLIENT_SECRET 설정이 필요하다. GitHub 예약 워커는 보조 수단으로 유지한다. 기사 제작과 후보 생성 주기는 기존 워커에서 관리한다.
+- 인증은 90초 유효한 단일 사용 티켓으로 제한한다. 만료·중복 요청은 401을 반환한다. 각 워커는 발행 시작 전에 예약을 선점한다. 결과가 불명확하면 실제 게시 여부를 확인하고 실패한 원고는 원인 해결 후 직접 예약한다.
+- Supabase Cron 실행 내역과 아래 SQL로 점검한다. xConfigured는 환경변수 유무만 확인한다. X 크레딧이나 토큰 유효성은 보장하지 않는다. 새 시계를 일시 중지하려면 Supabase Cron에서 yuutsu-dispatch를 비활성화한다.
+
+```sql
+select t.kind,t.created_at,t.consumed_at,r.status_code,r.error_msg,r.content
+from editorial_private.dispatch_tickets t
+left join net._http_response r on r.id=t.request_id
+order by t.created_at desc limit 10;
+```
