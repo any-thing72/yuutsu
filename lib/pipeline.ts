@@ -1,4 +1,4 @@
-import { outputFormat } from "./output-format";
+import { outputFormat, improvement } from "./output-format";
 import { proposal as plan } from "./planning";
 import OpenAI from "openai";
 import { z } from "zod";
@@ -12,6 +12,8 @@ import { xSourceEligible, sourceInfo, recentX, candidates, logX } from "./x";
 type Context = {
   library?: boolean;
   rejectedQuestion?: string;
+  edits?: number;
+  editParent?: string;
   // Present only for jobs that discover their own topic and produce a draft.
   attempts?: { question: string; score?: number; reason: string }[];
   draftAfterCollection?: boolean;
@@ -51,9 +53,9 @@ const prompts = [
   "",
   "",
   '먼저 서로 다른 두 논문이 공통으로 다룬 현상이나 측정 방법을 고른 뒤 두 논문 모두 답할 수 있는 질문을 정한다. 한 논문에서만 다룬 세부 현상은 피한다. 선택한 자료 2~3편의 서로 다른 id를 ids에 정확히 복사한다. knowledge에 각 논문이 뒷받침하는 내용을 각각 담는다. 자료를 억지로 연결하지 말고, 공통 질문이 없고 출력 형식이 허용하면 ids를 null로 두고 value에 이유를 적는다. 치료나 진단 대신 자료와 연관된 일상 경험, 개념과 연구방법의 차이에 주목하라. 편집자의 평가와 기존 기록은 내부 참고용이다. 질문은 한글 45자 이내로 일상의 구체적인 현상 한 가지에만 집중한다. 여러 요인의 나열, 연구 전반의 요약, 기획 용어 금지. 흥미로운 측정 방법 한 가지 또는 상반된 두 관찰을 우선한다. knowledge에는 선택한 자료 두세 편으로 확인한 핵심만 두 문장으로 쓴다. 흔한 조언과 상식을 피하고 관심 분야에 맞는 낯선 질문 하나를 제안. {"question":"","knowledge":"핵심 지식","value":"독자 가치","difference":"차별점","search":"추가 연구용 영문 PubMed 검색식","ids":["첫 자료 UUID","둘째 자료 UUID"]}',
-  '기발행 및 제작 중 제목과 비교. web이 비어 있으면 외부 콘텐츠와의 차별성을 확인했다고 쓰지 마라. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
+  '원문에서 같은 참여자를 대상으로 비교했는지 확인한다. 별도 연구의 관찰을 한 집단에서 입증된 관계처럼 연결하면 fatal이다. 기발행 및 제작 중 제목과 비교. web이 비어 있으면 외부 콘텐츠와의 차별성을 확인했다고 쓰지 마라. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
   '문헌고찰과 메타분석, 대조군 연구를 우선하되 상충하는 결과 포함. 각 출처의 표본, 설계, 효과크기와 불확실성, 일반화 한계, 상관과 인과, 일치와 불일치, 근거 위치를 검토. {"analysis":"자료별 심층 분석","sufficient":true,"limitations":"한계"}',
-  "하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 원문의 어순을 따라 번역하거나 초록을 요약하지 않는다. 연구자가 무엇을 묻고 어떻게 비교했는지 구체적인 한국어 동사로 풀어 쓴다. 한계는 해당 근거 옆에서 설명한다. 마지막 한두 문장은 제목의 질문에 답한다. 도입의 일상 사례를 다시 보면 무엇이 다르게 보이는지 보여주되, 자료가 뒷받침하는 범위에서만 결론을 낸다. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 서로 다른 출처의 실제 UUID를 2개 이상 복사하라. 서로 다른 표본의 결과를 혼동하지 않는다. 제목은 질문 하나, 문단은 1~3문장씩. 논문 UUID는 본문에 쓰지 않는다. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
+  "제안된 도입과 결말이 있으면 원문과 심층 조사에 비춰 다시 확인하고 근거가 있는 부분만 참고하라. 하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 원문의 어순을 따라 번역하거나 초록을 요약하지 않는다. 연구자가 무엇을 묻고 어떻게 비교했는지 구체적인 한국어 동사로 풀어 쓴다. 한계는 해당 근거 옆에서 설명한다. 마지막 한두 문장은 제목의 질문에 답한다. 도입의 일상 사례를 다시 보면 무엇이 다르게 보이는지 보여주되, 자료가 뒷받침하는 범위에서만 결론을 낸다. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 서로 다른 출처의 실제 UUID를 2개 이상 복사하라. 서로 다른 표본의 결과를 혼동하지 않는다. 제목은 질문 하나, 문단은 1~3문장씩. 논문 UUID는 본문에 쓰지 않는다. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
     articleFormat,
   '첫 문단부터 사례와 본론으로 시작. 한 문장 한 주장, 문단당 1~3문장, 전문용어 첫 등장에 설명. 소리 내어 읽을 때 어색한 피동형, 긴 명사 나열, 모호한 지시어를 찾아 주어와 서술어가 자연스럽게 맞도록 고친다. 예컨대 ‘정도를 가져왔다’ 대신 실제 설문 내용에 맞춰 ‘얼마나 줄었는지 물었다’처럼 쓴다. 결말이 막연한 차이, 요약, 조언이나 추가 연구의 필요성에 그치면 제목에 대한 구체적인 답으로 고친다. 근거가 모자라면 무엇까지 알 수 있는지 밝힌다. review에는 어색했던 표현과 수정 이유, 글을 읽고 남는 답을 기록한다. 수치와 한계, 인용을 보존. 제목, 첫 문단, 난이도, 삭제 후보, 시각화, 새 지식, 분량을 검토하며 피드백 반영. {"review":"검토 의견","article":' +
     articleFormat +
@@ -72,6 +74,7 @@ prompts.push(
   prompts[8] +
     " X 게시물 전체를 검증하라. 기사에 없거나 근거보다 강한 주장, 부정적 자기평가 확정, 절망이나 고립 미화, 질병 단정, 치료 지시, 선정적 표현, 중요한 한계 누락은 pass=false.",
 );
+prompts[15] = "주제 품질 편집자. 원고의 점수를 예측하거나 점수를 높이려 주장 강도를 바꾸지 않는다. diagnosis에 가장 약한 평가 항목과 독자가 놓치는 구체적 차이를 적는다. 두 연구가 각각 무엇을 어떻게 측정했는지 확인하고 같은 자료로 답할 수 있는 더 정확한 질문 하나를 찾는다. 별개 연구에서 관찰한 변수끼리의 관계를 새로 추론하지 않는다. revision에는 자연스러운 한국어 질문, 독자가 알게 될 구체적인 차이, 일상 장면으로 시작하는 첫 문장(opening), 질문에 답하는 결말(takeaway), 해석의 한계(limitation)를 쓴다. 자료 두 편 이상에서 evidence의 passage에 실제 발췌 번호(P1 등), supports에 해당 구절이 뒷받침하는 내용만 적는다. 제목만 바뀌거나 억지 연결이 필요하면 revision은 null.";
 prompts[8] =
   "제목과 시각자료, 주요 학술적 주장 모두를 제공된 원문과 대조한다. claims의 sentence는 원고의 S 번호, quote는 그 주장을 직접 뒷받침하는 원문의 P 번호만 선택한다. 여러 자료나 구절이 필요하면 쌍을 여러 개 적는다. 논문별 연구방법과 주요 사실을 각각 대조하라. 논문 제목, 저자, DOI, 표본과 통계, 인과 추론과 일반화, 의학적 오해와 과장, 한계, 표현 복제와 철회 여부를 검토한다. 근거가 없으면 NONE, supported=false와 사유, 문제 문장, 근거와 수정 제안을 issues에 담는다. 가상의 예시를 실제 연구 결과와 구별한다. 각 인용 논문을 확인한다. 의학적 감수가 필요한 약물 효과 등은 sensitive, 위기 도움은 help. 가독성을 평가한다. 오류나 근거 부족이 있으면 pass=false로 한다.";
 const policy =
@@ -283,6 +286,75 @@ function excerpts(
       .map((s) => ({ heading: s.heading, text: s.text.slice(0, width) })),
   };
 }
+function eligibleForEdit(result: ReturnType<typeof score>, cfg: Config, c: Context) {
+  return !!c.attempts && !c.article && !c.editParent && (c.edits ?? 0) < 2 &&
+    !result.accepted && !result.fatal && !result.duplicate &&
+    result.ratings[1] >= 0.7 && result.total >= cfg.threshold - 15;
+}
+
+function normalizedQuestion(s: string) {
+  return s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+// Select passage IDs, never generate quotes. The reviewer receives the revised
+// pitch and its primary sources but no previous score or approval recommendation.
+async function editTopic(topic: RecordData, c: Context, run: string, cfg: Config) {
+  check(topic && topic.id === c.topic && !c.article && !topic.evaluation?.accepted,
+    "편집할 미선정 주제를 확인하세요.");
+  const docs = await sourcesFor(topic.data.ids);
+  const passages = new Map<string, {id: string; location: string; quote: string}>();
+  const input = {
+    question: topic.question,
+    pitch: topic.data,
+    critique: topic.evaluation.reason,
+    criteria: ["참신성","신뢰성","일상 관련성","전달력","차별성"].map(
+      (name,i) => ({ name, rating: topic.evaluation.ratings[i] })
+    ),
+    previous: await sql`select title from articles order by updated desc limit 40`,
+    feedback: await sql`select body from editorial_feedback order by created desc limit 5`,
+    docs: docs.map((d) => ({
+      id: d.id, title: d.title,
+      sections: excerpts(d, docs.length, 2).sections.map((part) => {
+        const passage = "P" + (passages.size + 1);
+        passages.set(passage, { id: d.id, location: part.heading || "본문", quote: part.text });
+        return { ...part, passage };
+      }),
+    })),
+  };
+  await sql`update agent_runs set input=input||${json({input,model:cfg.model,instructions:policy+prompts[15]})}::text::jsonb where id=${run}`;
+  const raw = improvement.parse(await generate(run,cfg,15,json(input)));
+  const r = raw.revision;
+  const refs = r?.evidence.map(e => ({...e, ...passages.get(e.passage)})) ?? [];
+  const ids = [...new Set(refs.flatMap(e => e.id ? [e.id] : []))];
+  const question = normalizedQuestion(r?.question ?? "");
+  const valid = !!r && !!question && question !== normalizedQuestion(topic.question) &&
+    !c.attempts?.some(a => normalizedQuestion(a.question) === question) &&
+    [r.knowledge,r.difference,r.value,r.search,r.opening,r.takeaway,r.limitation].every(s=>s.trim()) &&
+    r.knowledge.trim() !== topic.data.knowledge.trim() &&
+    ids.length >= 2 && refs.every(e => e.id && e.quote?.trim() && e.supports.trim());
+  return {
+    out: { ...raw, evidence: refs, usable: valid },
+    apply: async (t: Tx) => {
+      c.edits = (c.edits ?? 0) + 1;
+      if (!r || !valid) {
+        c.attempts!.push({question:topic.question,score:topic.evaluation.total,reason:raw.diagnosis.slice(0,400)});
+        return "선정 제외";
+      }
+      const revised = {
+        ...proposal.parse({...r, ids}),
+        opening: r.opening, takeaway: r.takeaway, limitation: r.limitation,
+        improvedFrom: topic.id,
+      };
+      const [row] = await t`insert into topics(question,data) values(${revised.question},${json(revised)}::text::jsonb) returning id`;
+      for (const id of ids) await t`insert into topic_sources values(${row.id},${id})`;
+      c.editParent = topic.id;
+      c.topic = row.id;
+      c.ids = ids;
+      return "재평가 요청";
+    },
+  };
+}
+
 async function execute(
   stage: number,
   c: Context,
@@ -413,6 +485,7 @@ async function execute(
   const [topic] = c.topic && stage !== 2
     ? await sql`select * from topics where id=${c.topic}`
     : [];
+  if (stage === 15) return editTopic(topic, c, run, cfg);
   const [version] = c.article
     ? await sql`select v.data from article_versions v join articles a on a.id=v.article_id and a.version=v.version where a.id=${c.article} and a.version=${c.version!}`
     : [];
@@ -480,7 +553,9 @@ async function execute(
         ? { article, link }
         : {
             article,
-            topic,
+            topic: stage === 3 && topic?.data?.improvedFrom
+              ? { ...topic, data: { ...topic.data, improvedFrom: undefined }, evaluation: null }
+              : topic,
             web,
             research: c.research,
             kind: c.kind,
@@ -513,7 +588,7 @@ async function execute(
               (await sql`select body from editorial_feedback order by created desc limit 8`),
             existing:
               stage <= 3
-                ? await sql`select title from articles union select question from topics where id is distinct from ${stage === 2 ? null : c.topic || null}`
+                ? await sql`select title from articles union select question from topics where id is distinct from ${stage === 2 ? null : c.topic || null} and id is distinct from ${stage === 3 ? c.editParent || null : null}`
                 : undefined,
             docs: docs.map((d) =>
               excerpts(
@@ -619,6 +694,7 @@ async function execute(
           result.reason = "같은 작업에서 이미 제외한 질문입니다.";
         }
         await t`update topics set evaluation=${json(result)}::text::jsonb where id=${c.topic!}`;
+        if (eligibleForEdit(result, cfg, c)) return "품질 편집 요청";
         if (!result.accepted) {
           c.attempts?.push({
             question: topic.question,
@@ -768,13 +844,14 @@ async function execute(
 function retryTopic(stage: number, until: number, stop: unknown, c: Context) {
   if (
     until < 5 || c.article || !c.attempts || c.attempts.length >= 5 ||
-    !((stage === 3 && stop === "선정 제외") || (stage === 4 && stop === "근거 부족"))
+    !(((stage === 3 || stage === 15) && stop === "선정 제외") || (stage === 4 && stop === "근거 부족"))
   ) return false;
   // Keep the previous topic as the queue key until the next one is persisted.
   c.library = true;
   delete c.ids;
   delete c.research;
   delete c.rejectedQuestion;
+  delete c.editParent;
   return true;
 }
 
@@ -791,10 +868,14 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
     await sql.begin(async (t) => {
       const stop = await result.apply?.(t);
       const rediscover = retryTopic(job.stage, job.until_stage, stop, c);
-      const retry = rediscover || (job.stage === 2 && stop === "주제 재선정");
+      const redirect = rediscover ? 2
+        : stop === "품질 편집 요청" ? 15
+        : stop === "재평가 요청" ? 3
+        : stop === "주제 재선정" ? 2
+        : null;
       const next = !stop && job.stage < job.until_stage;
       await t`update agent_runs set status=${stop || "완료"},output=${json(result.out)}::text::jsonb where id=${run.id}`;
-      await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${rediscover ? 2 : job.stage + Number(next)},status=${retry ? "대기" : stop || (next ? "대기" : "완료")},updated=now() where id=${job.id}`;
+      await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${redirect ?? job.stage + Number(next)},status=${redirect || next ? "대기" : stop || "완료"},updated=now() where id=${job.id}`;
       if (!next && c.draftAfterCollection && job.until_stage === 1)
         await enqueue(2, 8, { library: true }, t);
     });

@@ -13,6 +13,14 @@ import { act } from "./actions";
 import { Naver, XRecord } from "./manage";
 import { Copy, Edit } from "./edit";
 const labels: Record<string, string> = {
+  diagnosis: "편집이 필요한 이유",
+  revision: "수정안",
+  usable: "재평가 가능",
+  supports: "뒷받침하는 내용",
+  passage: "근거 구절",
+  opening: "도입 제안",
+  takeaway: "결말 제안",
+  limitation: "해석의 한계",
   reason: "판단 근거",
   sentence: "주장",
   location: "근거 위치",
@@ -586,7 +594,7 @@ export default async function Desk({
     );
   } else if (tab === "topics") {
     const rows =
-      await sql`select t.*,a.id article from topics t left join articles a on a.topic_id=t.id order by t.created desc limit ${n}`;
+      await sql`select t.*,a.id article,prev.question prior_question,prev.evaluation prior_evaluation from topics t left join topics prev on prev.id::text=t.data->>'improvedFrom' left join articles a on a.topic_id=t.id order by t.created desc limit ${n}`;
     more = rows.length === n;
     content = (
       <>
@@ -594,7 +602,14 @@ export default async function Desk({
         {rows.map((r) => (
           <section key={r.id}>
             <h2>{r.question}</h2>
-            <Details value={{ ...r.data, question: undefined }} />
+            {r.prior_question && (
+              <details>
+                <summary>편집 전 질문 · {r.prior_evaluation?.total}점</summary>
+                <p>{r.prior_question}</p>
+                <p>{r.prior_evaluation?.reason}</p>
+              </details>
+            )}
+            <Details value={{ ...r.data, question: undefined, improvedFrom: undefined }} />
             <Details value={r.evaluation} />
             {r.article ? (
               <Link prefetch={false} href={"/admin/edit/" + r.article}>

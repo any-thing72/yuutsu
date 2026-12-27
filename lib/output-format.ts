@@ -10,7 +10,22 @@ const article = z.object({
   ),
   refs: z.array(z.object({ id: str, location: str })),
 });
+export const improvement = z.object({
+  diagnosis: str,
+  revision: z.object({
+    question: str,
+    knowledge: str,
+    value: str,
+    difference: str,
+    search: str,
+    opening: str,
+    takeaway: str,
+    limitation: str,
+    evidence: z.array(z.object({ passage: str, supports: str })).min(2).max(6),
+  }).nullable(),
+});
 const forms: Record<number, z.ZodObject> = {
+  15: improvement,
   2: z.object({
     question: str,
     knowledge: str,

@@ -1,0 +1,34 @@
+name: Editorial tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'tests/pipeline.test.ts'
+      - '.github/workflows/editorial-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Check editorial workflow with local fixtures
+        run: |
+          node scripts/db.mjs > /tmp/editorial-db.log 2>&1 &
+          dbpid=$!
+          trap 'kill "$dbpid" || true' EXIT
+          for i in {1..45}; do
+            if grep -q 'DB ready' /tmp/editorial-db.log; then break; fi
+            sleep 1
+          done
+          grep -q 'DB ready' /tmp/editorial-db.log
+          npm test

@@ -84,5 +84,6 @@ export const stages = [
   "네이버 프리미엄콘텐츠 변환",
   "X 전용 후보",
   "X 문구 팩트체크",
+  "주제 품질 편집",
 ];
 export const media = process.env.MEDIA_NAME || "우울 톺아보기";

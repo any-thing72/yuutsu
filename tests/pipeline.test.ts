@@ -1187,19 +1187,44 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
     await enqueue(2, 8, { library: true });
     const low = { ...ratings, ratings: [0.7, 0.9, 0.6, 0.8, 0.65] };
     await advance({ ...single, ids, question: "Low?" });
+    const before = await advance(low);
+    assert.equal(before.attempts.length, 0);
+    const revision = {
+      ...single, question: "Sharper?", knowledge: "comparison",
+      opening: "opening", takeaway:"answer", limitation:"limits",
+      evidence: [{ passage:"P1", supports:"first" }, { passage:"P2", supports:"second" }],
+    };
+    const revised = await advance({ diagnosis: "needs focus", revision });
+    assert.equal(revised.editParent,before.topic);
+    assert.notEqual(revised.topic,before.topic);
+    assert.equal(revised.edits,1);
+    assert.equal(new Set(revised.ids).size,2);
     const first = await advance(low);
+    const [review] = await sql`select input->'input' as prompt from agent_runs where stage=3 order by created desc limit 1`;
+    assert.equal(review.prompt.topic.evaluation,null);
+    assert.equal(review.prompt.topic.question,"Sharper?");
+    assert.ok(!JSON.stringify(review.prompt).includes("74.5"));
     assert.equal(first.attempts[0].score, 74.5);
     assert.equal(first.ids, undefined);
-    await advance({ ...single, ids, question: "Low?" });
+    await advance({ ...single, ids, question: "Sharper?" });
     const repeated = await advance(ratings);
     assert.equal(repeated.attempts.length, 2);
     await advance({ ...single, ids, question: "Different?" });
     await advance(ratings);
     await advance({ analysis: "A", limitations: "L", sufficient: false });
-    for (const question of ["Fourth?", "Fifth?"]) {
-      await advance({ ...single, ids, question });
-      await advance(low);
-    }
+    await advance({ ...single, ids, question:"Fourth?" });
+    await advance(low);
+    const invalid = await advance({
+      diagnosis:"unverified source",
+      revision:{ ...revision, question:"Invalid?", evidence:[
+        {passage:"P1",supports:"first"}, {passage:"P999",supports:"missing"},
+      ]},
+    });
+    assert.equal(invalid.attempts.length,4);
+    assert.equal(invalid.edits,2);
+    assert.equal((await sql`select 1 from topics where question='Invalid?'`).length,0);
+    await advance({ ...single, ids, question:"Fifth?" });
+    await advance(low);
     const [last] = await sql`select status,context from pipeline_jobs order by created desc limit 1`;
     assert.equal(last.status, "선정 제외");
     assert.equal(last.context.attempts.length, 5);
