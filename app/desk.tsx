@@ -1,3 +1,4 @@
+import { ApprovalForm } from "./approval-form";
 import { manualEligible } from "../lib/editor";
 import { SettingsForm } from "./settings-form";
 import { DeskLink } from "./desk-link";
@@ -247,13 +248,12 @@ async function Review({
       r.snapshot?.reviewMode === "manual",
   );
   const canSkip = !ready && (await manualEligible(sql, id, v, a.status));
-  function controls(channel: string) {
+  function controls(channel: "web" | "x") {
     const approved = approvals.some((r) => r.channel === channel && !r.revoked);
-    return (
-      <form action={act} className="bar">
-        <Fields {...{ id, v, back, channel }} />
-        {!approved ? (
-          canSkip && channel === "web" ? (
+    if (!approved)
+      return (
+        <ApprovalForm id={id} version={v} channel={channel}>
+          {canSkip && channel === "web" ? (
             <button name="op" value="manualApprove">
               AI 재검증 없이 웹 승인
             </button>
@@ -261,27 +261,28 @@ async function Review({
             <button name="op" value="approve">
               {channel === "x" ? "X" : "웹"} 승인
             </button>
-          )
-        ) : (
+          )}
+        </ApprovalForm>
+      );
+    return (
+      <form action={act} className="bar">
+        <Fields {...{ id, v, back, channel }} />
+        {(channel === "web"
+          ? a.status === "승인"
+          : a.status === "발행" && x.results.length < x.posts.length) && (
           <>
-            {(channel === "web"
-              ? a.status === "승인"
-              : a.status === "발행" && x.results.length < x.posts.length) && (
-              <>
-                <label>
-                  예약 시각 (한국 시간, 비우면 즉시)
-                  <input name="due" type="datetime-local" />
-                </label>
-                <button name="op" value="publish">
-                  발행 요청
-                </button>
-              </>
-            )}
-            <button name="op" value="cancel">
-              {channel === "web" ? "웹 발행·승인 취소" : "X 예약·승인 취소"}
+            <label>
+              예약 시각 (한국 시간, 비우면 즉시)
+              <input name="due" type="datetime-local" />
+            </label>
+            <button name="op" value="publish">
+              발행 요청
             </button>
           </>
         )}
+        <button name="op" value="cancel">
+          {channel === "web" ? "웹 발행·승인 취소" : "X 예약·승인 취소"}
+        </button>
       </form>
     );
   }
@@ -609,7 +610,13 @@ export default async function Desk({
                 <p>{r.prior_evaluation?.reason}</p>
               </details>
             )}
-            <Details value={{ ...r.data, question: undefined, improvedFrom: undefined }} />
+            <Details
+              value={{
+                ...r.data,
+                question: undefined,
+                improvedFrom: undefined,
+              }}
+            />
             <Details value={r.evaluation} />
             {r.article ? (
               <Link prefetch={false} href={"/admin/edit/" + r.article}>

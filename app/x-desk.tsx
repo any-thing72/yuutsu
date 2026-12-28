@@ -1,3 +1,4 @@
+import { ApprovalForm } from "./approval-form";
 import { CandidateRefresh } from "./candidate-refresh";
 import { SettingsForm } from "./settings-form";
 import { DeskLink } from "./desk-link";
@@ -172,8 +173,7 @@ async function Detail({
         </section>
       )}
       {p.state === "검토 대기" && (!p.needs_check || p.evidence?.pass) && (
-        <form action={changeX} className="stack">
-          <Fields p={p} />
+        <ApprovalForm channel="post" id={p.id} version={p.revision}>
           {check(
             "safe",
             "자기비하·절망·고립을 강화하거나 진단을 단정하지 않습니다.",
@@ -189,7 +189,7 @@ async function Detail({
               : "의학적 주장, 연구 결과, 통계가 없습니다.",
           )}
           {button("approve", "X 발행 승인", true)}
-        </form>
+        </ApprovalForm>
       )}
       {["검토 대기", "재검토", "반려"].includes(p.state) && (
         <details>
