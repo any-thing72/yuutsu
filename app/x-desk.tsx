@@ -1,3 +1,4 @@
+import { Pending } from "./pending";
 import { ApprovalForm } from "./approval-form";
 import { CandidateRefresh } from "./candidate-refresh";
 import { SettingsForm } from "./settings-form";
@@ -122,12 +123,11 @@ async function Detail({
   articles: Row[];
   hours: number;
 }) {
-  const [time] =
-    await sql`select greatest(now(),coalesce(max(coalesce(posted,due)),now()))+${hours}*interval '1 hour' slot from x_posts where state in ('발행','예약')`;
-  const [run] =
-    await sql`select status,error from pipeline_jobs where stage=14 and context->>'post'=${p.id} and context->>'revision'=${String(p.revision)} order by created desc limit 1`;
-  const logs =
-    await sql`select * from x_events where post=${p.id} order by created desc`;
+  const [[time], [run], logs] = await Promise.all([
+    sql`select greatest(now(),coalesce(max(coalesce(posted,due)),now()))+${hours}*interval '1 hour' slot from x_posts where state in ('발행','예약')`,
+    sql`select status,error from pipeline_jobs where stage=14 and context->>'post'=${p.id} and context->>'revision'=${String(p.revision)} order by created desc limit 1`,
+    sql`select * from x_events where post=${p.id} order by created desc`,
+  ]);
   const text = finalText(p);
   return (
     <div className="stack">
@@ -209,6 +209,7 @@ async function Detail({
       )}
       {["승인", "예약", "실패"].includes(p.state) && (
         <form action={changeX} className="stack">
+          <Pending />
           <Fields p={p} />
           {p.state === "예약" ? (
             <p>{date(p.due)} 발행 예정</p>
@@ -232,6 +233,7 @@ async function Detail({
       )}
       {["검토 대기", "재검토"].includes(p.state) && (
         <form action={changeX}>
+          <Pending />
           <Fields p={p} />
           {button("reject", "반려")}
         </form>
@@ -246,6 +248,7 @@ async function Detail({
                 : "수동 발행 기록"}
             </summary>
             <form className="stack" action={changeX}>
+              <Pending />
               <Fields p={p} />
               <label>
                 실제 게시물 URL
@@ -261,6 +264,7 @@ async function Detail({
           </details>
           {p.state === "확인 필요" && (
             <form className="stack" action={changeX}>
+              <Pending />
               <Fields p={p} />
               {check(
                 "confirmed",
@@ -277,6 +281,7 @@ async function Detail({
             {date(p.posted)} 게시물 열기 ↗
           </a>
           <form className="stack" action={changeX}>
+            <Pending />
             <Fields p={p} />
             <strong>X에서 확인한 누적 반응</strong>
             {Object.entries(metrics).map(([k, label]) => (
@@ -320,13 +325,17 @@ export async function XDesk({
   n: number;
 }) {
   const view = q.view || "list";
-  const [connection] =
+  const [[connection], plan, articles] = await Promise.all([
     view === "settings" && !id
-      ? await sql`select connected_at from x_oauth_tokens`
-      : [];
-  const plan: Row = await sql.begin(xPlan);
-  const articles =
-    await sql`select a.id,a.title from published p join articles a using(id) where not paid and p.published_at<=now() and ${xSourceEligible} order by p.published_at desc`;
+      ? sql`select connected_at from x_oauth_tokens`
+      : [],
+    id || view === "settings"
+      ? sql`select * from x_settings`.then(([s]): Row => s)
+      : (xPlan(sql) as Promise<Row>),
+    id || view === "write" || view === "candidates"
+      ? sql`select a.id,a.title from published p join articles a using(id) where not paid and p.published_at<=now() and ${xSourceEligible} order by p.published_at desc`
+      : [],
+  ]);
   const nav = (
     <div className="bar desk-menu" role="navigation" aria-label="X 콘텐츠">
       {Object.entries({
@@ -421,10 +430,11 @@ export async function XDesk({
     body = <Compose articles={articles} p={p} />;
   } else if (view === "candidates") {
     const rows =
-      await sql`select j.*,r.output,r.id run from pipeline_jobs j left join agent_runs r on j.id=r.job_id where j.stage=13 order by j.created desc limit ${n}`;
+      await sql`select j.id,j.status,j.context,j.created,j.error,r.output,r.id run from pipeline_jobs j left join agent_runs r on j.id=r.job_id where j.stage=13 order by j.created desc limit ${n}`;
     body = (
       <>
         <form className="stack" action={changeX}>
+          <Pending />
           {hidden("back", "candidates")}
           <Choices articles={articles} p={{ kind: plan.next }} />
           {button("brief", "게시물 후보 생성", true)}
@@ -525,7 +535,7 @@ export async function XDesk({
     );
   } else {
     const rows =
-      await sql`select * from x_posts where (state='발행')=${view === "history"} order by coalesce(posted,updated) desc limit ${n}`;
+      await sql`select id,body,state,kind,posted,due,failure from x_posts where (state='발행')=${view === "history"} order by coalesce(posted,updated) desc limit ${n}`;
     body = (
       <>
         {view !== "history" && <p>다음 추천 유형　{plan.next}</p>}

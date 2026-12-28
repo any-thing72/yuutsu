@@ -1,3 +1,4 @@
+import { Pending } from "./pending";
 import { manuscript } from "../lib/package";
 import { PackagePreview } from "./package-preview";
 import Link from "next/link";
@@ -39,6 +40,7 @@ function Form({
 }) {
   return (
     <form action={update} className="stack my-4">
+      <Pending />
       <input name="back" type="hidden" value={"/admin/" + back} />
       <input name="id" type="hidden" value={id} />
       <input name="version" type="hidden" value={v} />
@@ -73,12 +75,11 @@ function picks(name: string, items: Row[], selected: string[] = []) {
   );
 }
 export async function ReviewTools({ id, v }: { id: string; v: number }) {
-  const [p] =
-    await sql`select * from content_access_policies where article=${id}`;
-  const [review] =
-    await sql`select * from expert_reviews where article=${id} and version=${v}`;
-  const records =
-    await sql`select * from analysis_records where article=${id} order by created desc`;
+  const [[p], [review], records] = await Promise.all([
+    sql`select * from content_access_policies where article=${id}`,
+    sql`select * from expert_reviews where article=${id} and version=${v}`,
+    sql`select * from analysis_records where article=${id} order by created desc`,
+  ]);
   const props = { back: "edit/" + id, id, v };
   return (
     <>

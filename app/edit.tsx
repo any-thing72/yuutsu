@@ -1,4 +1,5 @@
 "use client";
+import { Pending } from "./pending";
 import { useState } from "react";
 import { Block, kinds } from "../lib/model";
 import { act } from "./actions";
@@ -38,6 +39,7 @@ export function Edit({
     });
   return (
     <form action={act} className="stack" data-edited={dirty}>
+      <Pending />
       <input type="hidden" name="draft" value={JSON.stringify(d)} />
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="version" value={v} />

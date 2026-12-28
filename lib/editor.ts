@@ -74,23 +74,31 @@ export async function save(
     id = a.id as string;
   }
   const v = (version || 0) + 1;
-  for (const [i, b] of data.blocks.entries())
-    await t`insert into article_blocks values(${id},${i},${json(b)}::text::jsonb)`;
-  for (const [i, r] of data.refs.entries())
-    await t`insert into article_citations values(${id},${r.id},${i},${r.location})`;
-  await t`insert into article_versions(article_id,version,data) values(${id},${v},${json(data)}::text::jsonb)`;
+  // Persist the version and its ordered children in a single round trip.
+  await t`with saved as (
+    insert into article_versions(article_id,version,data)
+    values(${id},${v},${json(data)}::text::jsonb) returning article_id,data
+  ), blocks as (
+    insert into article_blocks(article_id,position,block)
+    select article_id,ord-1,block from saved,
+    lateral jsonb_array_elements(data->'blocks') with ordinality b(block,ord)
+  )
+  insert into article_citations(article_id,source_id,position,location)
+  select article_id,(ref->>'id')::uuid,ord-1,ref->>'location' from saved,
+  lateral jsonb_array_elements(data->'refs') with ordinality r(ref,ord)`;
   return { article: id, version: v };
 }
 export async function snapshot(t: Tx, id: string) {
-  const [a] =
-    await t`select id,title,category,cover from articles where id=${id}`;
-  const refs =
-    await t`select s.title,s.doi,s.pmid,c.location,s.metadata->>'authors' authors,s.metadata->>'sourceUrl' source_url from article_citations c join sources s on s.id=c.source_id where article_id=${id} order by position`;
+  const [a] = await t`select id,title,category,cover,
+    (select jsonb_agg(block order by position) from article_blocks where article_id=a.id) blocks,
+    (select jsonb_agg(jsonb_build_object('title',s.title,'doi',s.doi,'pmid',s.pmid,'location',c.location,
+      'authors',s.metadata->>'authors','source_url',s.metadata->>'sourceUrl') order by c.position)
+    from sources s join article_citations c on s.id=c.source_id where article_id=a.id) refs
+    from articles a where id=${id}`;
+  const refs: Record<string, string>[] = a.refs || [];
   return {
     ...a,
-    blocks: (
-      await t`select block from article_blocks where article_id=${id} order by position`
-    ).map((r) => r.block),
+    blocks: (a.blocks || []) as z.infer<typeof draft>["blocks"],
     refs: refs.map((r) => ({
       title: [r.authors, r.title].filter(Boolean).join(". "),
       location: r.location,

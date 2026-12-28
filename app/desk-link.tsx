@@ -4,7 +4,16 @@ import Link, { useLinkStatus } from "next/link";
 
 function Label({ text }: { text: string }) {
   const { pending } = useLinkStatus();
-  return <span aria-busy={pending}>{text}</span>;
+  return (
+    <span aria-busy={pending}>
+      {text}
+      {pending && (
+        <span className="desk-pending" role="status">
+          불러오는 중…
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function DeskLink({

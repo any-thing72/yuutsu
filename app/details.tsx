@@ -1,0 +1,59 @@
+const labels: Record<string, string> = {
+  diagnosis: "편집이 필요한 이유",
+  revision: "수정안",
+  usable: "재평가 가능",
+  supports: "뒷받침하는 내용",
+  passage: "근거 구절",
+  opening: "도입 제안",
+  takeaway: "결말 제안",
+  limitation: "해석의 한계",
+  reason: "판단 근거",
+  sentence: "주장",
+  location: "근거 위치",
+  quote: "원문",
+  supported: "근거 확인",
+  pass: "통과",
+  sensitive: "전문가 검토 필요",
+  help: "위기·도움 안내",
+  readability: "가독성",
+  claims: "주요 주장",
+  issues: "문제",
+  evidence: "근거",
+  suggestion: "수정 제안",
+  value: "독자 가치",
+  knowledge: "핵심 지식",
+  difference: "차별점",
+  search: "추가 검색",
+  ratings: "항목별 평가",
+  total: "총점",
+  accepted: "선정",
+  duplicate: "중복",
+  external: "외부 검증",
+  fatal: "중대한 오류",
+  ids: "관련 자료",
+  heading: "항목",
+  text: "내용",
+  id: "자료 ID",
+};
+export function Details({ value }: { value: unknown }): React.ReactNode {
+  if (Array.isArray(value))
+    return value.map((v, i) => (
+      <div className="my-3" key={i}>
+        <Details value={v} />
+      </div>
+    ));
+  if (value && typeof value === "object")
+    return Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => (
+        <div key={k}>
+          <b>{labels[k] || k} </b>
+          <Details value={v} />
+        </div>
+      ));
+  return typeof value === "boolean"
+    ? value
+      ? "예"
+      : "아니요"
+    : String(value ?? "");
+}

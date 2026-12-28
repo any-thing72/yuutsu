@@ -7,11 +7,13 @@ export function ApprovalForm({
   id,
   version,
   channel,
+  manual = false,
   children,
 }: {
   id: string;
   version: number;
   channel: "post" | "web" | "x";
+  manual?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -60,9 +62,7 @@ export function ApprovalForm({
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        const button = (event.nativeEvent as SubmitEvent).submitter;
-        if (!(button instanceof HTMLButtonElement)) return;
-        data.set("op", button.value);
+        data.set("op", manual ? "manualApprove" : "approve");
         void send(data);
       }}
     >

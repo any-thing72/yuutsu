@@ -158,12 +158,13 @@ export default async function Reader({
   q: Record<string, string>;
 }) {
   const [page, id] = path;
-  const { categories } = await settings();
+  const [{ categories }, uid, admin] = await Promise.all([
+    settings(),
+    member(),
+    process.env.DATABASE_URL ? identify() : null,
+  ]);
   const sample = local && process.env.LOCAL_PREVIEW === "1";
-  const uid = await member();
-  const rows = process.env.DATABASE_URL
-    ? await catalog(uid, !!(await identify()))
-    : [];
+  const rows = process.env.DATABASE_URL ? await catalog(uid, !!admin) : [];
   const extra = ["account", "features", "concepts", "books"].includes(page);
   const all: Article[] = [
     ...rows.map((r) => ({

@@ -47,7 +47,7 @@ export async function currentX(t: Tx, p: Row) {
     "현재 문구의 팩트체크 통과가 필요합니다.",
   );
 }
-export async function xPlan(t: Tx) {
+export async function xPlan(t: Tx | typeof sql) {
   const [s] = await t`select * from x_settings`;
   const counts =
     await t`select kind,count(*) n from x_posts where state in ('발행','예약','승인','발행 중') group by kind`;

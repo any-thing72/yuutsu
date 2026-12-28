@@ -1,3 +1,6 @@
+import { Pending } from "./pending";
+import { Details } from "./details";
+import { DeferredDetail } from "./deferred-detail";
 import { ApprovalForm } from "./approval-form";
 import { manualEligible } from "../lib/editor";
 import { SettingsForm } from "./settings-form";
@@ -8,48 +11,11 @@ import { Manage, ReviewTools } from "./manage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql, local, settings } from "../lib/db";
-import { identify, storage } from "../lib/auth";
+import { identify } from "../lib/auth";
 import { media, stages } from "../lib/model";
 import { act } from "./actions";
 import { Naver, XRecord } from "./manage";
 import { Copy, Edit } from "./edit";
-const labels: Record<string, string> = {
-  diagnosis: "편집이 필요한 이유",
-  revision: "수정안",
-  usable: "재평가 가능",
-  supports: "뒷받침하는 내용",
-  passage: "근거 구절",
-  opening: "도입 제안",
-  takeaway: "결말 제안",
-  limitation: "해석의 한계",
-  reason: "판단 근거",
-  sentence: "주장",
-  location: "근거 위치",
-  quote: "원문",
-  supported: "근거 확인",
-  pass: "통과",
-  sensitive: "전문가 검토 필요",
-  help: "위기·도움 안내",
-  readability: "가독성",
-  claims: "주요 주장",
-  issues: "문제",
-  evidence: "근거",
-  suggestion: "수정 제안",
-  value: "독자 가치",
-  knowledge: "핵심 지식",
-  difference: "차별점",
-  search: "추가 검색",
-  ratings: "항목별 평가",
-  total: "총점",
-  accepted: "선정",
-  duplicate: "중복",
-  external: "외부 검증",
-  fatal: "중대한 오류",
-  ids: "관련 자료",
-  heading: "항목",
-  text: "내용",
-  id: "자료 ID",
-};
 const menu: Record<string, string> = {
   "": "검토 대기함",
   topics: "주제 후보",
@@ -78,28 +44,6 @@ const names: Record<string, string> = {
 };
 const when = (d?: Date) =>
   d?.toLocaleString("ko", { timeZone: "Asia/Seoul" }) || "";
-function Details({ value }: { value: unknown }): React.ReactNode {
-  if (Array.isArray(value))
-    return value.map((v, i) => (
-      <div className="my-3" key={i}>
-        <Details value={v} />
-      </div>
-    ));
-  if (value && typeof value === "object")
-    return Object.entries(value)
-      .filter(([, v]) => v !== undefined)
-      .map(([k, v]) => (
-        <div key={k}>
-          <b>{labels[k] || k} </b>
-          <Details value={v} />
-        </div>
-      ));
-  return typeof value === "boolean"
-    ? value
-      ? "예"
-      : "아니요"
-    : String(value ?? "");
-}
 function Fields({
   id,
   v,
@@ -131,6 +75,7 @@ function Run({
 }) {
   return (
     <form action={act}>
+      <Pending />
       <input type="hidden" name="range" value={range} />
       <input type="hidden" name="id" value={id} />
       <button name="op" value="run">
@@ -139,35 +84,17 @@ function Run({
     </form>
   );
 }
-async function Source({ s }: { s: Record<string, any> }) {
-  const url = s.path
-    ? (await storage().createSignedUrl(s.path, 1800)).data?.signedUrl
-    : s.metadata.sourceUrl ||
-      (s.pmcid
-        ? "https://pmc.ncbi.nlm.nih.gov/articles/" + s.pmcid + "/"
-        : s.doi
-          ? "https://doi.org/" + s.doi
-          : "");
+function Source({ s }: { s: Record<string, any> }) {
   return (
-    <details>
-      <summary>
-        {s.title} · {s.access || "미확보"}
-      </summary>
-      {url && (
-        <a href={url} target="_blank" rel="noreferrer">
-          원문 열기 ↗
-        </a>
-      )}
-      <p>
-        {s.metadata.authors} {s.metadata.journal} {s.metadata.date} {s.doi}
-      </p>
-      <p>
-        {s.rights} {s.metadata.flagged && "철회·정정 여부 확인 필요"}
-      </p>
+    <DeferredDetail
+      kind="source"
+      id={s.id}
+      label={s.title + " · " + (s.access || "미확보")}
+    >
+      <p>{s.doi}</p>
+      <p>{s.rights}</p>
       <small>자료 ID {s.id}</small>
-      <p>{s.metadata.abstract}</p>
-      <Details value={s.sections} />
-    </details>
+    </DeferredDetail>
   );
 }
 function reviewStatus(status: string, job?: string) {
@@ -186,23 +113,24 @@ async function Review({
   categories: string[];
 }) {
   const fresh = id === "new";
-  const [a] = fresh ? [] : await sql`select * from articles where id=${id}`;
+  const [[a], sources, history] = await Promise.all([
+    fresh ? [] : sql`select version,id,status from articles where id=${id}`,
+    sql`select id,title from sources order by acquired desc`,
+    fresh
+      ? []
+      : sql`select version,data from article_versions where article_id=${id} order by version desc`,
+  ]);
   if (!a && !fresh) notFound();
-  const sources =
-    await sql`select id,title from sources order by acquired desc`;
   const initial = {
     title: "",
     category: categories[0],
     blocks: [{ type: "문단", text: "" }],
     refs: [],
   };
-  const history = fresh
-    ? []
-    : await sql`select * from article_versions where article_id=${id} order by version desc`;
   const edit = (
     <Edit
-      key={a?.version}
-      data={history[0]?.data || initial}
+      key={id + ":" + a?.version}
+      data={history.find((h) => h.version === a?.version)?.data || initial}
       categories={categories}
       id={a?.id || ""}
       v={a?.version || 0}
@@ -210,32 +138,35 @@ async function Review({
     />
   );
   if (fresh) return edit;
-  const [oldPackage] =
-    await sql`select version from naver_packages p where article=${id} and not exists(select 1 from exportable_naver e where e.article_id=p.article and e.revision=p.revision and e.version=p.version)`;
   const v = a.version,
     back = "/admin/edit/" + id;
-  const refs =
-    await sql`select s.*,d.access,d.sections,d.rights,d.path from sources s join article_citations c on s.id=c.source_id left join source_documents d on d.source_id=s.id where article_id=${id} order by position`;
-  const facts =
-    await sql`select * from fact_checks where article_id=${id} and version=${v} order by created desc`;
-  const checks =
-    await sql`select c.claim->>'sentence' sentence, c.claim->>'quote' quote, c.claim->>'location' location,s.pmcid from article_claims c join article_citations r on r.article_id=c.article_id and r.source_id::text=c.claim->>'id' join sources s on s.id=r.source_id where c.article_id=${id} and c.version=${v} and c.claim->>'source'='editorial-crosscheck' order by r.position,location`;
-  const [read] =
-    await sql`select * from readability_reviews where article_id=${id} order by created desc limit 1`;
-  const approvals =
-    await sql`select * from editorial_approvals where article_id=${id} order by created desc`;
-  const [x] =
-    await sql`select * from channel_posts where article_id=${id} and channel='x'`;
-  const linkedPosts =
+  const [
+    [oldPackage],
+    refs,
+    facts,
+    checks,
+    [read],
+    approvals,
+    [x],
+    linkedPosts,
+    [access],
+    [job],
+  ] = await Promise.all([
+    sql`select version from naver_packages p where article=${id} and not exists(select 1 from exportable_naver e where e.article_id=p.article and e.revision=p.revision and e.version=p.version)`,
+    sql`select s.id,s.title,s.doi,d.access,d.rights from sources s join article_citations c on s.id=c.source_id left join source_documents d on d.source_id=s.id where article_id=${id} order by position`,
+    sql`select result from fact_checks where article_id=${id} and version=${v} order by created desc limit 1`,
+    sql`select c.claim->>'sentence' sentence, c.claim->>'quote' quote, c.claim->>'location' location,s.pmcid from article_claims c join article_citations r on r.article_id=c.article_id and r.source_id::text=c.claim->>'id' join sources s on s.id=r.source_id where c.article_id=${id} and c.version=${v} and c.claim->>'source'='editorial-crosscheck' order by r.position,location`,
+    sql`select * from readability_reviews where article_id=${id} order by created desc limit 1`,
+    sql`select version,channel,revoked,created,snapshot->>'reviewMode' as mode from editorial_approvals where article_id=${id} order by created desc`,
+    sql`select * from channel_posts where article_id=${id} and channel='x'`,
     a.status === "발행"
-      ? await sql`select id,state from x_posts where source=${id} and version=${v} and state not in ('반려','재검토') order by updated desc`
-      : [];
-  const [access] =
-    await sql`select paid from content_access_policies where article=${id}`;
-  const [job] =
+      ? sql`select id,state from x_posts where source=${id} and version=${v} and state not in ('반려','재검토') order by updated desc`
+      : [],
+    sql`select paid from content_access_policies where article=${id}`,
     a.status === "검증 중"
-      ? await sql`select status from pipeline_jobs where context->>'article'=${id} and context->>'version'=${String(v)} and stage=8 order by created desc limit 1`
-      : [];
+      ? sql`select status from pipeline_jobs where context->>'article'=${id} and context->>'version'=${String(v)} and stage=8 order by created desc limit 1`
+      : [],
+  ]);
   const pending = job?.status === "대기" || job?.status === "실행 중";
   const status = reviewStatus(a.status, job?.status);
   const ready =
@@ -245,14 +176,19 @@ async function Review({
       r.version === v &&
       r.channel === "web" &&
       !r.revoked &&
-      r.snapshot?.reviewMode === "manual",
+      r.mode === "manual",
   );
   const canSkip = !ready && (await manualEligible(sql, id, v, a.status));
   function controls(channel: "web" | "x") {
     const approved = approvals.some((r) => r.channel === channel && !r.revoked);
     if (!approved)
       return (
-        <ApprovalForm id={id} version={v} channel={channel}>
+        <ApprovalForm
+          id={id}
+          version={v}
+          channel={channel}
+          manual={canSkip && channel === "web"}
+        >
           {canSkip && channel === "web" ? (
             <button name="op" value="manualApprove">
               AI 재검증 없이 웹 승인
@@ -266,6 +202,7 @@ async function Review({
       );
     return (
       <form action={act} className="bar">
+        <Pending />
         <Fields {...{ id, v, back, channel }} />
         {(channel === "web"
           ? a.status === "승인"
@@ -362,6 +299,7 @@ async function Review({
           </Link>
         )}
         <form action={act}>
+          <Pending />
           <Fields {...{ id, v, back }} />
           <textarea name="value" placeholder="편집 피드백" />
           <div className="bar">
@@ -418,6 +356,7 @@ async function Review({
             ))}
             {!x?.results.length && (
               <form action={act}>
+                <Pending />
                 <Fields {...{ id, v, back }} />
                 <label>
                   게시물 사이에 --- 한 줄 입력
@@ -454,7 +393,7 @@ async function Review({
           {approvals.map((p, i) => (
             <p key={i}>
               {p.channel} 버전 {p.version} {p.revoked ? "취소" : "승인"}{" "}
-              {p.snapshot?.reviewMode === "manual" && "운영자 직접 검토 "}
+              {p.mode === "manual" && "운영자 직접 검토 "}
               {p.created.toISOString()}
             </p>
           ))}
@@ -498,6 +437,7 @@ export default async function Desk({
         <h1>편집국 로그인</h1>
         {error}
         <form action={act} className="stack">
+          <Pending />
           {!local && (
             <label>
               이메일
@@ -514,7 +454,7 @@ export default async function Desk({
         </form>
       </main>
     );
-  const cfg = await settings();
+  const cfg = tab === "settings" || tab === "edit" ? await settings() : null;
   const n = Math.max(1, Math.min(1000, Math.floor(Number(q.limit)) || 20));
   let content,
     more = false;
@@ -522,7 +462,7 @@ export default async function Desk({
   else if (["concepts", "collections", "sales"].includes(tab))
     content = <Manage tab={tab} />;
   else if (tab === "edit")
-    content = <Review id={id} categories={cfg.categories} />;
+    content = <Review id={id} categories={cfg!.categories} />;
   else if (tab === "settings")
     content = (
       <SettingsForm>
@@ -532,19 +472,19 @@ export default async function Desk({
             <input
               required
               name={key}
-              defaultValue={String(cfg[key as keyof typeof cfg])}
+              defaultValue={String(cfg![key as keyof NonNullable<typeof cfg>])}
             />
           </label>
         ))}
         <label>
-          <input type="checkbox" name="enabled" defaultChecked={cfg.enabled} />{" "}
+          <input type="checkbox" name="enabled" defaultChecked={cfg!.enabled} />{" "}
           유료 AI 작업과 자동 수집 활성화
         </label>
       </SettingsForm>
     );
   else if (tab === "sources") {
     const rows =
-      await sql`select s.*,access,sections,path,rights from sources s left join source_documents d on d.source_id=s.id order by s.acquired desc limit ${n}`;
+      await sql`select s.id,s.title,s.doi,access,rights from sources s left join source_documents d on d.source_id=s.id order by s.acquired desc limit ${n}`;
     more = rows.length === n;
     content = (
       <>
@@ -556,6 +496,7 @@ export default async function Desk({
         <details>
           <summary>자료 추가</summary>
           <form action={act} className="stack">
+            <Pending />
             <Fields id="" back="/admin/sources" />
             <label>
               서지정보
@@ -635,7 +576,8 @@ export default async function Desk({
     );
   } else if (tab === "runs") {
     const rows =
-      await sql`select * from pipeline_jobs order by created desc limit ${n}`;
+      await sql`select j.*,coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'stage',r.stage,'status',r.status,'cost',r.cost,'error',r.error) order by r.created) from agent_runs r where r.job_id=j.id),'[]') runs
+      from (select id,stage,status,created,error from pipeline_jobs order by created desc limit ${n}) j order by j.created desc`;
     more = rows.length === n;
     content = (
       <>
@@ -647,38 +589,32 @@ export default async function Desk({
             새로고침
           </Link>
         </div>
-        {await Promise.all(
-          rows.map(async (r) => (
-            <section key={r.id}>
-              <b>
-                {stages[r.stage]}　{r.status}
-              </b>{" "}
-              {r.created.toLocaleString("ko", { timeZone: "Asia/Seoul" })}
-              <p role="alert">{r.error}</p>
-              {(
-                await sql`select * from agent_runs where job_id=${r.id} order by created`
-              ).map((s) => (
-                <details key={s.id}>
-                  <summary>
-                    {stages[s.stage]}　{s.status}　${s.cost}
-                  </summary>
-                  <form action={act}>
-                    <Fields id={s.id} back="/admin/runs" />
-                    <button name="op" value="retry">
-                      이 단계부터 재실행
-                    </button>
-                  </form>
-                  <Details value={s.output} />
-                  <details>
-                    <summary>사용 자료와 입력</summary>
-                    <Details value={s.input} />
-                  </details>
-                  <p>{s.error}</p>
-                </details>
-              ))}
-            </section>
-          )),
-        )}
+        {rows.map((r) => (
+          <section key={r.id}>
+            <b>
+              {stages[r.stage]}　{r.status}
+            </b>{" "}
+            {r.created.toLocaleString("ko", { timeZone: "Asia/Seoul" })}
+            <p role="alert">{r.error}</p>
+            {r.runs.map((s: Record<string, any>) => (
+              <DeferredDetail
+                key={s.id}
+                kind="run"
+                id={s.id}
+                label={stages[s.stage] + "　" + s.status + "　$" + s.cost}
+              >
+                <form action={act}>
+                  <Pending />
+                  <Fields id={s.id} back="/admin/runs" />
+                  <button name="op" value="retry">
+                    이 단계부터 재실행
+                  </button>
+                </form>
+                <p>{s.error}</p>
+              </DeferredDetail>
+            ))}
+          </section>
+        ))}
       </>
     );
   } else if (["", "published", "channels"].includes(tab)) {
@@ -760,6 +696,7 @@ export default async function Desk({
                 <Details value={r.result} />
                 {r.status === "확인 필요" && (
                   <form action={act}>
+                    <Pending />
                     <Fields id={r.id} back="/admin/channels" />
                     {r.channel === "x" && (
                       <label>
@@ -797,6 +734,7 @@ export default async function Desk({
           </DeskLink>
         ))}
         <form action={act}>
+          <Pending />
           <button name="op" value="logout">
             로그아웃
           </button>
