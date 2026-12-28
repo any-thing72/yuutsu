@@ -12,19 +12,40 @@ const article = z.object({
 });
 export const improvement = z.object({
   diagnosis: str,
-  revision: z.object({
-    question: str,
-    knowledge: str,
-    value: str,
-    difference: str,
-    search: str,
-    opening: str,
-    takeaway: str,
-    limitation: str,
-    evidence: z.array(z.object({ passage: str, supports: str })).min(2).max(6),
-  }).nullable(),
+  revision: z
+    .object({
+      question: str,
+      knowledge: str,
+      value: str,
+      difference: str,
+      search: str,
+      opening: str,
+      takeaway: str,
+      limitation: str,
+      evidence: z
+        .array(z.object({ passage: str, supports: str }))
+        .min(2)
+        .max(6),
+    })
+    .nullable(),
 });
 const forms: Record<number, z.ZodObject> = {
+  13: z.object({
+    choices: z
+      .array(
+        z.object({
+          text: str,
+          safe: bool,
+          novel: bool,
+          claim: bool,
+          reason: str,
+          link: z.enum(["none", "web", "naver"]),
+          source: str,
+        }),
+      )
+      .min(3)
+      .max(3),
+  }),
   15: improvement,
   2: z.object({
     question: str,

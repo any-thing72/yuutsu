@@ -12,6 +12,7 @@ import { xSourceEligible, sourceInfo, recentX, candidates, logX } from "./x";
 type Context = {
   library?: boolean;
   rejectedQuestion?: string;
+  numberRetry?: boolean;
   edits?: number;
   editParent?: string;
   // Present only for jobs that discover their own topic and produce a draft.
@@ -57,7 +58,7 @@ const prompts = [
   '문헌고찰과 메타분석, 대조군 연구를 우선하되 상충하는 결과 포함. 각 출처의 표본, 설계, 효과크기와 불확실성, 일반화 한계, 상관과 인과, 일치와 불일치, 근거 위치를 검토. {"analysis":"자료별 심층 분석","sufficient":true,"limitations":"한계"}',
   "제안된 도입과 결말이 있으면 원문과 심층 조사에 비춰 다시 확인하고 근거가 있는 부분만 참고하라. 하나의 질문을 500~1000자로 여러 자료를 종합해 풀어라. 원문의 어순을 따라 번역하거나 초록을 요약하지 않는다. 연구자가 무엇을 묻고 어떻게 비교했는지 구체적인 한국어 동사로 풀어 쓴다. 한계는 해당 근거 옆에서 설명한다. 마지막 한두 문장은 제목의 질문에 답한다. 도입의 일상 사례를 다시 보면 무엇이 다르게 보이는지 보여주되, 자료가 뒷받침하는 범위에서만 결론을 낸다. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 서로 다른 출처의 실제 UUID를 2개 이상 복사하라. 서로 다른 표본의 결과를 혼동하지 않는다. 제목은 질문 하나, 문단은 1~3문장씩. 논문 UUID는 본문에 쓰지 않는다. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
     articleFormat,
-  '첫 문단부터 사례와 본론으로 시작. 한 문장 한 주장, 문단당 1~3문장, 전문용어 첫 등장에 설명. 소리 내어 읽을 때 어색한 피동형, 긴 명사 나열, 모호한 지시어를 찾아 주어와 서술어가 자연스럽게 맞도록 고친다. 예컨대 ‘정도를 가져왔다’ 대신 실제 설문 내용에 맞춰 ‘얼마나 줄었는지 물었다’처럼 쓴다. 결말이 막연한 차이, 요약, 조언이나 추가 연구의 필요성에 그치면 제목에 대한 구체적인 답으로 고친다. 근거가 모자라면 무엇까지 알 수 있는지 밝힌다. review에는 어색했던 표현과 수정 이유, 글을 읽고 남는 답을 기록한다. 수치와 한계, 인용을 보존. 제목, 첫 문단, 난이도, 삭제 후보, 시각화, 새 지식, 분량을 검토하며 피드백 반영. {"review":"검토 의견","article":' +
+  'article의 제목과 본문에 없는 수치를 연구 자료에서 가져오거나 만들어 넣지 않는다. 각 수치와 단위, 등장 횟수를 그대로 유지한다. 본문은 일상 장면에서 시작하고 제목은 짧은 질문으로 쓴다. 별개 집단의 결과를 연결해 하나의 기전으로 설명하지 않는다. 임상 활용 가능성이나 치료 전망을 근거보다 앞세우지 않는다. 한 문장 한 주장, 문단당 1~3문장, 전문용어 첫 등장에 설명. 소리 내어 읽을 때 어색한 피동형, 긴 명사 나열, 모호한 지시어를 찾아 주어와 서술어가 자연스럽게 맞도록 고친다. 예컨대 ‘정도를 가져왔다’ 대신 실제 설문 내용에 맞춰 ‘얼마나 줄었는지 물었다’처럼 쓴다. 결말이 막연한 차이, 요약, 조언이나 추가 연구의 필요성에 그치면 제목에 대한 구체적인 답으로 고친다. 근거가 모자라면 무엇까지 알 수 있는지 밝힌다. review에는 어색했던 표현과 수정 이유, 글을 읽고 남는 답을 기록한다. 수치와 한계, 인용을 보존. 제목, 첫 문단, 난이도, 삭제 후보, 시각화, 새 지식, 분량을 검토하며 피드백 반영. {"review":"검토 의견","article":' +
     articleFormat +
     "}",
   '개념 비교 또는 과정 설명이 독해에 꼭 필요할 때만 비교표나 순서 목록을 작성. 숫자나 새 주장 추가 금지. {"reason":"판단 근거","visual":null} 또는 visual에 {"type":"비교" 또는 "목록","text":"행은 줄바꿈, 열은 |로 구분"}',
@@ -355,6 +356,12 @@ async function editTopic(topic: RecordData, c: Context, run: string, cfg: Config
   };
 }
 
+export function articleNumbers(a: z.infer<typeof draft>) {
+  return [a.title, ...a.blocks.map(b=>b.text)]
+    .flatMap(s=>s.match(/[+−-]?\d+(?:[.,]\d+)*(?:%|‰|[kKmM]?Hz|mg|kg|ms|점|명|개월|주간|시간|분간)?/g) ?? [])
+    .sort();
+}
+
 async function execute(
   stage: number,
   c: Context,
@@ -557,7 +564,13 @@ async function execute(
               ? { ...topic, data: { ...topic.data, improvedFrom: undefined }, evaluation: null }
               : topic,
             web,
-            research: c.research,
+            research: stage === 6 ? undefined : c.research,
+            ...(stage === 6 && article ? {
+              원고의수치: articleNumbers(article),
+              수치규칙: c.numberRetry
+                ? "직전 편집은 수치 불일치로 폐기됐다. 원래 article만 다시 편집한다. 원고의수치 목록이 비면 제목과 본문에 숫자를 전혀 쓰지 않는다. 자료 UUID는 refs에만 사용한다."
+                : "제목과 본문의 수치를 추가·교체·삭제하지 않는다.",
+            } : {}),
             kind: c.kind,
             subject: c.subject,
             rubric:
@@ -737,14 +750,11 @@ async function execute(
             "복수 자료가 필요합니다.",
           );
         if (stage === 6) {
-          const numbers = (a: z.infer<typeof draft>) =>
-            a.blocks
-              .flatMap((b) => b.text.match(/\d+(?:[.,]\d+)*%?/g) || [])
-              .sort();
-          check(
-            json(numbers(data)) === json(numbers(article)),
-            "가독성 편집에서 수치가 변경되었습니다.",
-          );
+          if (json(articleNumbers(data)) !== json(articleNumbers(article))) {
+            check(!c.numberRetry,"가독성 재편집에서도 수치가 달라 원본을 보존하고 중단했습니다.");
+            c.numberRetry = true;
+            return "수치 불일치 · 원본 재편집";
+          }
           check(
             data.refs.length >= Math.min(2, article.refs.length),
             "편집 중 참고문헌 누락",
@@ -871,6 +881,7 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
       const redirect = rediscover ? 2
         : stop === "품질 편집 요청" ? 15
         : stop === "재평가 요청" ? 3
+        : stop === "수치 불일치 · 원본 재편집" ? 6
         : stop === "주제 재선정" ? 2
         : null;
       const next = !stop && job.stage < job.until_stage;

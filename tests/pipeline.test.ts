@@ -143,6 +143,20 @@ test("research to reviewed release and independent X approval", async () => {
     refs: ids.map((id: string) => ({ id, location: "Results" })),
   };
   await advance(article);
+  const retried = await advance({
+    review: "test",
+    article: {
+      ...article,
+      blocks: [{ type: "문단", text: "Test 3000~3500Hz." }],
+    },
+  });
+  assert.equal(retried.numberRetry, true);
+  assert.equal(retried.version, 1);
+  assert.equal(
+    (await sql`select version from articles where id=${retried.article}`)[0]
+      .version,
+    1,
+  );
   await advance({ review: "test", article });
   const { article: id, version: v } = await advance({
     reason: "test",
@@ -1190,19 +1204,27 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
     const before = await advance(low);
     assert.equal(before.attempts.length, 0);
     const revision = {
-      ...single, question: "Sharper?", knowledge: "comparison",
-      opening: "opening", takeaway:"answer", limitation:"limits",
-      evidence: [{ passage:"P1", supports:"first" }, { passage:"P2", supports:"second" }],
+      ...single,
+      question: "Sharper?",
+      knowledge: "comparison",
+      opening: "opening",
+      takeaway: "answer",
+      limitation: "limits",
+      evidence: [
+        { passage: "P1", supports: "first" },
+        { passage: "P2", supports: "second" },
+      ],
     };
     const revised = await advance({ diagnosis: "needs focus", revision });
-    assert.equal(revised.editParent,before.topic);
-    assert.notEqual(revised.topic,before.topic);
-    assert.equal(revised.edits,1);
-    assert.equal(new Set(revised.ids).size,2);
+    assert.equal(revised.editParent, before.topic);
+    assert.notEqual(revised.topic, before.topic);
+    assert.equal(revised.edits, 1);
+    assert.equal(new Set(revised.ids).size, 2);
     const first = await advance(low);
-    const [review] = await sql`select input->'input' as prompt from agent_runs where stage=3 order by created desc limit 1`;
-    assert.equal(review.prompt.topic.evaluation,null);
-    assert.equal(review.prompt.topic.question,"Sharper?");
+    const [review] =
+      await sql`select input->'input' as prompt from agent_runs where stage=3 order by created desc limit 1`;
+    assert.equal(review.prompt.topic.evaluation, null);
+    assert.equal(review.prompt.topic.question, "Sharper?");
     assert.ok(!JSON.stringify(review.prompt).includes("74.5"));
     assert.equal(first.attempts[0].score, 74.5);
     assert.equal(first.ids, undefined);
@@ -1212,20 +1234,29 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
     await advance({ ...single, ids, question: "Different?" });
     await advance(ratings);
     await advance({ analysis: "A", limitations: "L", sufficient: false });
-    await advance({ ...single, ids, question:"Fourth?" });
+    await advance({ ...single, ids, question: "Fourth?" });
     await advance(low);
     const invalid = await advance({
-      diagnosis:"unverified source",
-      revision:{ ...revision, question:"Invalid?", evidence:[
-        {passage:"P1",supports:"first"}, {passage:"P999",supports:"missing"},
-      ]},
+      diagnosis: "unverified source",
+      revision: {
+        ...revision,
+        question: "Invalid?",
+        evidence: [
+          { passage: "P1", supports: "first" },
+          { passage: "P999", supports: "missing" },
+        ],
+      },
     });
-    assert.equal(invalid.attempts.length,4);
-    assert.equal(invalid.edits,2);
-    assert.equal((await sql`select 1 from topics where question='Invalid?'`).length,0);
-    await advance({ ...single, ids, question:"Fifth?" });
+    assert.equal(invalid.attempts.length, 4);
+    assert.equal(invalid.edits, 2);
+    assert.equal(
+      (await sql`select 1 from topics where question='Invalid?'`).length,
+      0,
+    );
+    await advance({ ...single, ids, question: "Fifth?" });
     await advance(low);
-    const [last] = await sql`select status,context from pipeline_jobs order by created desc limit 1`;
+    const [last] =
+      await sql`select status,context from pipeline_jobs order by created desc limit 1`;
     assert.equal(last.status, "선정 제외");
     assert.equal(last.context.attempts.length, 5);
     assert.equal(last.context.article, undefined);
@@ -1297,4 +1328,11 @@ test("production X opt-in is scoped and respects explicit disable", async () => 
   assert.equal(xEnabled({ ...env, VERCEL_ENV: "preview" }), false);
   assert.equal(xEnabled({ ...env, SITE_URL: "https://example.org" }), false);
   assert.equal(xEnabled({ ...env, X_CLIENT_SECRET: "" }), false);
+});
+
+test("X response requires three choices before filtering", async () => {
+  const { outputFormat } = await import("../lib/output-format");
+  const schema = outputFormat(13) as any;
+  assert.equal(schema.schema.properties.choices.minItems, 3);
+  assert.equal(schema.schema.properties.choices.maxItems, 3);
 });
