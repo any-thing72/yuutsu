@@ -445,7 +445,7 @@ async function execute(
           article: source?.data,
           naver: !!source?.external_url,
           related,
-          previous: [...await recentX(), ...previous.slice(0, 18)],
+          previous: c.kind === "공감형" ? previous.slice(0, 15).map(line => line.slice(0, 15)) : [...await recentX(), ...previous.slice(0, 18)],
           ...(c.kind === "공감형" ? await empathyBrief(c.subject) : {}),
           ...(c.retries?.[13] ? { 재작성: "직전 결과는 폐기했다. 세 후보를 모두 서로 다른 소재와 문장 구조로 새로 쓴다." } : {}),
           관심소재:

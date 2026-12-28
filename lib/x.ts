@@ -1,6 +1,6 @@
 import { sql, json, Tx } from "./db";
 import { check, enqueue } from "./editor";
-import { types, review, similar, needsFact, uniqueX } from "./x-policy";
+import { types, review, similar, needsFact, uniqueX, voiceExamples } from "./x-policy";
 import { z } from "zod";
 import twitter from "twitter-text";
 type Row = Record<string, any>;
@@ -249,19 +249,38 @@ on conflict(id) do update set kind=excluded.kind,body=excluded.body,subject=excl
 export async function recentX() {
   return sql`select kind,subject,body from x_posts where state not in ('반려','재검토') order by updated desc limit 80`;
 }
-export const empathyStyle = "후보마다 한 장면씩. 한국어로 친구한테 보낼 법한 말 한두 문장, 35~85자. 서로 어긋나는 두 마음이 말과 행동의 차이로 보이게 쓴다. 대화 한마디, 손이 하는 일, 차마 안 한 말처럼 눈에 보이는 디테일로 끝낸다. 설명이나 감상은 붙이지 않는다. 세 문장의 어미와 리듬을 달리한다. 시적인 비유, 마음 한켠, 낯섦, 문득, 자리한다, 스며든다, ~하는 순간, ~하는 날이 있다, ~인 상태 금지. 과학적 주장과 링크 없이. previous는 피할 소재 목록이며 문체를 따라 하지 않는다.";
+export const empathyStyle = `공감형은 한국어 트위터에 쓸 짧은 혼잣말이다. 독자가 '아 이거 나도 그러는데' 싶도록 사소한 속사정을 정확히 짚는다. 카메라로 타인을 관찰하는 소설이나 대사극은 쓰지 않는다. 표정과 몸짓, 손가락, 눈빛, 침묵, 웃음, 머뭇거리는 모습과 배경 묘사는 전부 뺀다. 인용 대화로 시작하지 않는다. 주어 없이 자연스럽게, 한국에서 실제로 쓰는 어순으로. 운영자 과거 경험으로 쓰지 않는다.
+문체 참고용 예시 (소재, 표현 재사용 금지)
+- ${voiceExamples.join("\n-")}
+각 메모에서 뜻밖인데 납득이 되는 부분을 살린다. 혼자 중얼거려 보고 어색하면 다시 쓴다. ~네, ~더라, ~했어 같은 꾸민 말투 금지. 세 문장 다 음슴체로 쓰지 않는다. 한 후보당 30~90자. 교훈과 해설, 의학적 주장, 홍보 없이 끝낸다. reason에는 무슨 마음인지 한 줄만. 이미 다룬 소재를 피한다.`;
 const scenes = [
-  "단체 채팅방에서 약속 날짜를 정할 때", "퇴근하고 배달 앱을 열었을 때", "한참 만에 만난 친구와 헤어진 직후",
-  "평일에 기다리던 휴일이 막 시작됐을 때", "읽은 메시지에 답장이 늦어졌을 때", "가게에서 늘 먹던 메뉴를 고를 때",
-  "살까 말까 하던 취미 용품이 도착했을 때", "가족에게 전화를 걸기 직전", "여럿이 탄 엘리베이터에서 내린 뒤",
-  "보고 싶던 영화를 틀어 놓고", "사진첩에서 예전 단골집을 발견했을 때", "집 앞까지 왔는데 버스에서 내리기 직전",
-  "주말에 늦잠 자려고 알람을 끌 때", "친구가 근황을 물어볼 때", "장바구니에서 물건을 하나씩 빼는 중",
+  "오랜만에 연락하고 싶지만 그동안 어떻게 지냈는지 요약할 엄두가 안 남",
+  "좋아하는 드라마 마지막 회를 남겨두면 아직 볼 게 있음",
+  "쉬려고 일정을 비웠는데 주말에 뭐 했냐고 물으면 대답할 게 없어서 아까워짐",
+  "단톡방에서 다들 되는 날짜가 정해지길 바라면서 정작 달력은 안 봄",
+  "뭔가 해 볼까 싶어서 입문 장비 알아보는 동안이 제일 재밌었음",
+  "거절할 생각이었는데 아예 안 불렀다는 걸 알면 서운함",
+  "바로 답장하면 대화가 이어질까 봐 미룸. 그 사람이 싫은 건 아님",
+  "할 일이 딱 하나 남아 있으면 안 하면서도 종일 그 일 하는 기분",
+  "옛 친구와 큰 얘기보다 별것 아닌 걸 실시간으로 알려주던 사이가 그리움",
+  "퇴근길엔 하고 싶은 게 여럿이었는데 집에 오니 다 할 일로 느껴짐",
+  "힘들다고 말해놓고 상대가 걱정하면 안심시키는 데 더 오래 걸림",
+  "부담 없이 만나던 친구와 약속 한번 잡는 데 몇 주가 걸리니 근황만 나누다 끝남",
+  "취미를 다시 해보고 싶은 건지 그게 재밌던 때로 돌아가고 싶은 건지 헷갈림",
+  "안부를 묻고 싶은데 지난번 대화도 먼저 시작한 게 신경 쓰임",
+  "잠은 오는데 지금 자버리면 오늘 하루에 일밖에 한 게 없어서 아까움",
 ];
 export async function empathyBrief(subject?: string) {
-  const [r] = await sql`select count(*) n from agent_runs where stage=13 and input->'context'->>'kind'='공감형'`;
+  const [r] = await sql`select count(*) n from agent_runs where stage=13 and input->'input' ? '장면' and input->'context'->>'kind'='공감형'`;
+  const batch = Number(r.n);
+  if (!subject?.trim() && batch * 3 >= scenes.length) {
+    const recent = await sql`select input->'input'->'장면' as scene from agent_runs
+      where stage=13 and input->'input' ? '장면' order by created desc limit 10`;
+    return { 장면: "최근 장면과 겹치지 않게 한국 일상에서 작지만 구체적인 모순 세 가지를 새로 찾는다.", 최근장면: recent.map(row => row.scene) };
+  }
   return {
     장면: subject?.trim() ? "지정 소재를 서로 다른 세 상황으로" :
-      [0,1,2].map(i => scenes[(Number(r.n)*3+i)%scenes.length]),
+      scenes.slice(batch * 3, batch * 3 + 3),
   };
 }
 export async function previousCandidates() {
@@ -301,7 +320,7 @@ export async function candidates(
       !c.safe ||
       previous.some(body => similar(body, c.text)) ||
       (kind === "공감형" && (c.claim || needsFact(c.text) ||
-        /마음\s*한[켠편]|낯섦|자리한다|스며든다|문득|묘한|공허함|마음의|하는 순간|하는 날이 있다|인 상태[.!]?$/.test(c.text))) ||
+        /미세한 떨림|다 말해|손가락|만지작|스쳐 지나|눈빛|고개를|마음\s*한[켠편]|낯섦|자리한다|스며든다|문득|묘한|공허함|마음의|하는 순간|하는 날이 있다|인 상태[.!]?$/.test(c.text))) ||
       !c.novel ||
       twitter.extractUrls(c.text).length ||
       accepted.some((a) => similar(a.text, c.text))
