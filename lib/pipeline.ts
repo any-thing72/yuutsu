@@ -1,4 +1,4 @@
-import { protectedEdit, outputFormat, improvement, visualPlan, researchPlan } from "./output-format";
+import { comparison, protectedEdit, outputFormat, improvement, visualPlan, researchPlan } from "./output-format";
 import { proposal as plan } from "./planning";
 import OpenAI from "openai";
 import { z } from "zod";
@@ -13,6 +13,7 @@ type Context = {
   retries?: Record<string, number>;
   factRepair?: boolean;
   library?: boolean;
+  replacement?: string;
   rejectedQuestion?: string;
   numberRetry?: boolean;
   edits?: number;
@@ -55,8 +56,8 @@ const articleFormat =
 const prompts = [
   "",
   "",
-  "원문에서 일상의 직관과 어긋나는 결과나 흥미로운 측정 방법 하나를 찾고, 그 연구가 직접 답하는 구체적인 질문을 한글 45자 안에 쓴다. 한 논문만 다룬 세부 현상도 좋다. ids에는 핵심 자료 UUID 하나를 먼저 넣고, 같은 질문의 답이나 해석을 실제로 바꾸는 자료만 최대 두 편 더 고른다. 질환명, 척도, 키워드가 같다는 이유로 엮지 않는다. knowledge에 무엇을 어떻게 비교했고 어떤 차이가 드러났는지 두 문장으로 쓴다. 근거 있는 질문이 없으면 ids는 null, value에 이유를 쓴다. search는 추가 연구용 영문 PubMed 검색식이다. 기존 질문, 흔한 조언, 진단과 치료 권유는 피한다.",
-  '연구 편수로 가감점하지 않는다. 질문 범위에 맞는 연구 설계와 근거의 직접성으로 신뢰성을 평가한다. 원문에서 같은 참여자를 대상으로 비교했는지 확인한다. 별도 연구의 관찰을 한 집단에서 입증된 관계처럼 연결하면 fatal이다. 기발행 및 제작 중 제목과 비교. web이 비어 있으면 외부 콘텐츠와의 차별성을 확인했다고 쓰지 마라. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
+  "archive에 이미 다룬 결과와 질문은 피한다. 다른 소재와 아직 소개하지 않은 연구를 우선한다. 원문에서 일상의 직관과 어긋나는 결과나 흥미로운 측정 방법 하나를 찾고, 그 연구가 직접 답하는 구체적인 질문을 한글 45자 안에 쓴다. 한 논문만 다룬 세부 현상도 좋다. ids에는 핵심 자료 UUID 하나를 먼저 넣고, 같은 질문의 답이나 해석을 실제로 바꾸는 자료만 최대 두 편 더 고른다. 질환명, 척도, 키워드가 같다는 이유로 엮지 않는다. knowledge에 무엇을 어떻게 비교했고 어떤 차이가 드러났는지 두 문장으로 쓴다. 근거 있는 질문이 없으면 ids는 null, value에 이유를 쓴다. search는 추가 연구용 영문 PubMed 검색식이다. 기존 질문, 흔한 조언, 진단과 치료 권유는 피한다.",
+  '연구 편수로 가감점하지 않는다. 질문 범위에 맞는 연구 설계와 근거의 직접성으로 신뢰성을 평가한다. 원문에서 같은 참여자를 대상으로 비교했는지 확인한다. 별도 연구의 관찰을 한 집단에서 입증된 관계처럼 연결하면 fatal이다. archive의 기존 기사 본문과 핵심 결과를 비교한다. 수집된 논문들끼리의 차이는 기사 차별성이 아니다. web이 비어 있으면 외부 콘텐츠와의 차별성을 확인했다고 쓰지 마라. web에 검색 결과가 있다면 반드시 대중 콘텐츠 중복 여부도 평가해 이유에 반영. 참신성 신뢰성 일상관련성 전달력 차별성 순으로 각각 0~1 평가. 심각한 근거 부족, 오류는 fatal. 흔한 자기계발 또는 기존 주제와 실질 중복은 duplicate. {"ratings":[0,0,0,0,0],"fatal":false,"duplicate":false,"reason":"이유"}',
   "질문에 직접 답하는 연구를 고른다. selected에는 핵심 연구를 먼저 넣고 각 id와 이 자료가 답에 보태는 구체적인 내용(contribution)을 적는다. 한 편으로 충분하면 한 편만 쓴다. 해당 자료를 빼도 답과 한계가 같다면 제외한다. 같은 척도를 썼어도 다른 현상을 조사했다면 제외한다. 같은 질문에 반대되는 결과나 중요한 제약을 제시한 연구는 누락하지 않는다. analysis에는 선택한 원문에서 확인한 대상, 표본, 설계, 측정 방법과 그 이유, 비교 결과, 효과크기와 불확실성 및 근거 위치를 쓴다. limitations에 일반화 범위, 상관과 인과, 상충하는 근거를 설명한다. 본문으로 답할 수 없으면 sufficient=false, selected는 빈 배열이다.",
   "제안된 도입과 결말이 있으면 원문과 심층 조사에 비춰 다시 확인하고 근거가 있는 부분만 참고하라. 하나의 질문을 500~1000자 내외로 풀되 분량을 억지로 채우지 않는다. 한 연구만으로 충분하면 그 설계를 깊이 들여다본다. 독자가 혼동하기 쉬운 두 개념은 왜 따로 측정했고 그 차이가 해석을 어떻게 바꾸는지 설명한다. 연구자의 의도는 원문에 없으면 짐작하지 않는다. 추가 연구는 답을 바꾸거나 구체화하는 대목에서만 다룬다. 결론을 제한하거나 반박하는 직접적인 근거는 반드시 남긴다. 마지막에 별도 연구를 소개하거나 두 연구의 공통점과 연결의 한계만 늘어놓지 않는다. 원문의 어순을 따라 번역하거나 초록을 요약하지 않는다. 연구자가 무엇을 묻고 어떻게 비교했는지 구체적인 한국어 동사로 풀어 쓴다. 한계는 해당 근거 옆에서 설명한다. 마지막 한두 문장은 제목의 질문에 답한다. 도입의 일상 사례를 다시 보면 무엇이 다르게 보이는지 보여주되, 자료가 뒷받침하는 범위에서만 결론을 낸다. 결과를 해석할 때 본문에서 직접 확인할 수 있는 구체적인 주장만 담고 refs에는 실제로 쓴 자료의 UUID만 한 번씩 넣는다. 한 편만 인용해도 된다. 단일 연구 결과는 그 표본과 상황에 한정하고, 통계적으로 뚜렷하지 않은 결과를 차이가 없다는 증거로 쓰지 않는다. 서로 다른 표본에서 공통 지표와 각각 연관된 두 현상을 서로 관련 있다고 쓰지 않는다. 한 시점의 개인 간 차이와 한 개인의 시간에 따른 변화를 구별한다. 이 차이를 결론에서도 지킨다. 제목은 질문 하나, 문단은 1~3문장씩. 논문 UUID는 본문에 쓰지 않는다. 주요 주장 근거를 모두 연결하고 한계를 명시. " +
     articleFormat,
@@ -247,13 +248,14 @@ export function verify(
   }
   return result;
 }
-export async function libraryIds(limit: number) {
+export async function libraryIds(limit: number, unusedOnly = false) {
   const rows =
     await sql`select source_id from source_documents d join sources s on s.id=d.source_id
   where jsonb_array_length(d.sections)>0 and not (s.metadata ? 'editorial')
   and not coalesce((s.metadata->>'flagged')::boolean,false)
   and (s.metadata ? 'upload' or (s.metadata->>'open'='true' and lower(s.metadata->>'license') in ('cc by','cc-by','cc0','cc 0','cc-0') and d.rights ~ '^https?://creativecommons[.]org/(licenses/by|publicdomain/zero)/'))
-  order by (select count(*) from topic_sources ts where ts.source_id=s.id), (d.access='전문 확보') desc,d.acquired desc limit ${limit}`;
+  and (not ${unusedOnly} or not exists(select from article_citations where source_id=s.id))
+  order by exists(select from article_citations where source_id=s.id), (select count(*) from topic_sources ts where ts.source_id=s.id), (d.access='전문 확보') desc,d.acquired desc limit ${limit}`;
   return rows.map((r) => String(r.source_id));
 }
 function excerpts(
@@ -294,6 +296,35 @@ function eligibleForEdit(result: ReturnType<typeof score>, cfg: Config, c: Conte
   return !!c.attempts && !c.article && !c.editParent && (c.edits ?? 0) < 2 &&
     !result.accepted && !result.fatal && !result.duplicate &&
     result.ratings[1] >= 0.7 && result.total >= cfg.threshold - 15;
+}
+
+const compareInstruction = " comparison에 archive에서 가장 가까운 기사의 key(closest), 겹치는 핵심 발견(overlap), 기존 독자가 새로 알 구체적인 결과(newFinding), 핵심 답의 반복 여부(repeatsCore)를 기록한다. archive가 비면 closest는 빈 문자열. 제목과 표현을 바꾸거나 같은 결론에 지표 하나를 덧붙여도 반복이다. 같은 논문의 다른 결과는 기존 독자가 독립적인 새 질문과 답을 얻는 경우만 허용한다. 새 발견이 없으면 newFinding은 빈 문자열. 한국어로 작성한다.";
+
+async function archiveFor(ids: string[], question: string) {
+  const rows = await sql`select a.title,a.id,t.data->>'knowledge' knowledge,
+    coalesce(v.data->'blocks','[]') blocks,
+    array(select source_id from article_citations where article_id=a.id and source_id in ${sql(ids)}) shared,
+    array(select claim->>'sentence' from article_claims where article_id=a.id and version=a.version and claim->>'supported'='true' limit 6) findings
+    from articles a join article_versions v on v.article_id=a.id and v.version=a.version
+    left join topics t on t.id=a.topic_id order by a.updated desc`;
+  const terms = [...new Set(question.match(/[가-힣a-zA-Z]{2,}/g) || [])];
+  return rows.map(r => {
+    const body = r.blocks.map((b: RecordData)=>b.text).join(" ");
+    const rank = (r.shared.length ? 1000 : 0) + terms.filter(w => (r.title+" "+body).includes(w)).length;
+    return {rank, title:r.title, shared:r.shared, findings:r.findings, body:body.slice(0,1600), knowledge:r.knowledge};
+  }).sort((a,b)=>b.rank-a.rank).slice(0,8).map(({rank,...r},i)=>({...r,key:"A"+(i+1)}));
+}
+
+export function duplicateReason(raw: unknown, archive: Awaited<ReturnType<typeof archiveFor>>, title: string, knowledge: string) {
+  if (!archive.length) return "";
+  const c = comparison.parse(raw);
+  const exact = archive.find(a => normalizedQuestion(a.title) === normalizedQuestion(title) ||
+    (knowledge.length >= 12 && a.knowledge && normalizedQuestion(a.knowledge) === normalizedQuestion(knowledge)));
+  const closest = archive.find(a=>a.key === c.closest);
+  if (exact) return "기존 기사와 동일한 질문 또는 핵심 발견 · " + exact.title;
+  if (!closest || !c.overlap.trim()) return "기존 기사 비교 누락";
+  if (c.repeatsCore || !c.newFinding.trim()) return "핵심 발견 중복 · " + closest.title + " · " + c.overlap;
+  return "";
 }
 
 function normalizedQuestion(s: string) {
@@ -589,7 +620,7 @@ async function execute(
         ).map((r) => r.source_id);
   if (stage === 2 && until >= 5 && !article) c.attempts ??= [];
   if (c.library && stage === 2) {
-    ids = await libraryIds(cfg.limit);
+    ids = await libraryIds(cfg.limit, !!c.replacement);
     check(ids.length, "검증 가능한 본문 자료가 필요합니다.");
   }
   if (stage === 11) {
@@ -615,12 +646,13 @@ async function execute(
     );
   if (stage === 5 && !article) {
     const [r] =
-      await sql`select count(*) n from article_versions where version=1 and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
+      await sql`select count(*) n from article_versions where version=1 and not exists(select from articles a where a.id=article_versions.article_id and a.id=${c.replacement || null} and a.status='반려') and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
     check(Number(r.n) < cfg.daily, "일일 기사 한도 도달");
   }
   const link = process.env.SITE_URL + "/article/" + c.article;
   const web = stage === 3 ? await webSearch(topic.question) : null;
   if (stage === 12) await sql.begin((t) => verified(t, c.article!, c.version!));
+  const archive = [2,3,5].includes(stage) ? await archiveFor(ids, topic?.question || "") : [];
   const protectedMode = stage === 6 && c.numberRetry;
   const input =
     stage === 7
@@ -631,6 +663,7 @@ async function execute(
         ? { article, link }
         : {
             article,
+            archive: archive.length ? archive : undefined,
             topic: stage >= 5 && stage <= 8 && topic
               ? { question: topic.question }
               : stage === 3 && topic?.data?.improvedFrom
@@ -733,7 +766,7 @@ async function execute(
             ),
           }
         : undefined;
-  const extra = protectedMode
+  const extra = stage === 3 || stage === 5 ? compareInstruction : protectedMode
     ? " 이번에는 전체 원고 반환 지시를 취소한다. edits에 수정가능의 키(target)와 바꿀 문장 전체(text)만 담는다. 숫자를 추가하지 않는다. 수정할 것이 없으면 빈 배열을 반환한다. 고정된 부분의 문제점은 review에 남긴다."
     : "";
   await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] + extra })}::text::jsonb where id=${run}`;
@@ -783,7 +816,13 @@ async function execute(
           await t`insert into topic_sources values(${row.id},${id})`;
       } else if (stage === 3) {
         const result = score(raw, cfg, web?.length);
-        if (c.attempts?.some((a) => a.question.trim() === topic.question.trim())) {
+        const overlap = duplicateReason(raw.comparison, archive, topic.question, topic.data.knowledge || "");
+        if (overlap) {
+          result.duplicate = true;
+          result.accepted = false;
+          result.reason = overlap;
+        }
+        if (c.attempts?.some((a) => normalizedQuestion(a.question) === normalizedQuestion(topic.question))) {
           result.duplicate = true;
           result.accepted = false;
           result.reason = "같은 작업에서 이미 제외한 질문입니다.";
@@ -824,9 +863,15 @@ async function execute(
           "분류 또는 참고문헌 오류",
         );
         if (stage === 5 && !c.article) {
+          const overlap = duplicateReason(raw.comparison, archive, data.title, "");
+          if (overlap) {
+            if (c.topic) await t`update topics set evaluation=evaluation || ${json({accepted:false,duplicate:true,reason:overlap})}::text::jsonb where id=${c.topic}`;
+            c.attempts?.push({question:data.title,reason:overlap});
+            return "선정 제외";
+          }
           // Concurrent manual and scheduled runs must share the same daily slot.
           await t`select pg_advisory_xact_lock(24997)`;
-          const [today] = await t`select count(*) n from article_versions where version=1 and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
+          const [today] = await t`select count(*) n from article_versions where version=1 and not exists(select from articles a where a.id=article_versions.article_id and a.id=${c.replacement || null} and a.status='반려') and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
           if (Number(today.n) >= cfg.daily) return "일일 한도 도달";
         }
         if (stage === 6) {
@@ -959,7 +1004,7 @@ async function execute(
 function retryTopic(stage: number, until: number, stop: unknown, c: Context) {
   if (
     until < 5 || c.article || !c.attempts || c.attempts.length >= 5 ||
-    !(((stage === 3 || stage === 15) && stop === "선정 제외") || (stage === 4 && stop === "근거 부족"))
+    !(((stage === 3 || stage === 15 || stage === 5) && stop === "선정 제외") || (stage === 4 && stop === "근거 부족"))
   ) return false;
   // Keep the previous topic as the queue key until the next one is persisted.
   c.library = true;

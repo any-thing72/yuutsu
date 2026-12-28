@@ -46,10 +46,13 @@ try {
       console.log("X candidates", job.status);
     }
   } else {
+    const replacement = draft && process.env.ARTICLE_ID || null;
+    if (replacement && !(await sql`select from articles where id=${replacement} and status='반려'`).length)
+      throw Error("반려된 교체 대상이 없습니다.");
     if (
       draft &&
       (
-        await sql`select 1 from articles where id in (select article_id from article_versions where version=1 and created>=date_trunc('day',now(),'Asia/Seoul')) limit 1`
+        await sql`select 1 from articles where id is distinct from ${replacement} and id in (select article_id from article_versions where version=1 and created>=date_trunc('day',now(),'Asia/Seoul')) limit 1`
       ).length
     )
       throw Error("오늘 생성된 기사가 있습니다.");
@@ -90,7 +93,7 @@ try {
               await t`update pipeline_jobs set status='대기',context=${json(result)}::text::jsonb,updated=now() where id=${item.id}`;
               return [item];
             })
-          : await sql`insert into pipeline_jobs(stage,until_stage,context) values(${verify ? 8 : draft ? 2 : 0},${draft || verify ? 8 : 1},${json(verify ? { article: target.id, version: target.version } : { library: draft })}::text::jsonb) returning id`;
+          : await sql`insert into pipeline_jobs(stage,until_stage,context) values(${verify ? 8 : draft ? 2 : 0},${draft || verify ? 8 : 1},${json(verify ? { article: target.id, version: target.version } : { library: draft, replacement: replacement || undefined })}::text::jsonb) returning id`;
     if (!job) throw Error("재개할 비공개 작업과 버전을 확인하세요.");
     for (let i = 0; i < (draft ? 48 : 18); i++) {
       if (!(await step(undefined, job.id))) break;

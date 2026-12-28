@@ -1,4 +1,10 @@
 const labels: Record<string, string> = {
+  comparison: "기존 기사 비교",
+  closest: "가장 유사한 기사",
+  archive: "비교한 기사",
+  overlap: "겹치는 내용",
+  newFinding: "새롭게 알 수 있는 점",
+  repeatsCore: "핵심 결과 중복",
   selected: "선정한 연구",
   contribution: "답에 보태는 근거",
   focused: "모든 문단이 질문과 관련됨",

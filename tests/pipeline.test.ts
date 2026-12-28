@@ -69,7 +69,9 @@ global.fetch = async (url, init) => {
     });
   throw Error("Unexpected network");
 };
+const comparison = {closest:"A1",overlap:"같은 연구, 다른 측정",newFinding:"별도의 측정 결과",repeatsCore:false};
 const ratings = {
+  comparison,
   ratings: [1, 1, 1, 1, 1],
   fatal: false,
   duplicate: false,
@@ -142,7 +144,7 @@ test("research to reviewed release and independent X approval", async () => {
     blocks: [{ type: "문단" as const, text: "Test." }],
     refs: ids.map((id: string) => ({ id, location: "Results" })),
   };
-  await advance(article);
+  await advance({...article,comparison});
   const retried = await advance({
     review: "test",
     article: {
@@ -1455,7 +1457,7 @@ test("one study can reach review, but a tangential ending returns to editing", a
   await advance(ratings);
   await advance({analysis:"design",limitations:"sample",sufficient:true,selected:[{id,contribution:"method"}]});
   const article={title:"What did the measurement capture?",category:"심리학",blocks:[{type:"문단",text:"Answer."}],refs:[{id,location:"Methods"}]};
-  const draft=await advance(article);
+  const draft=await advance({...article,comparison});
   const feedback={pass:true,focused:true,answersTitle:true,issues:[],readability:"ok",reason:"ok",
       sensitive:false,help:false,claims:[{sentence:"S1",quote:"P1",supported:true}]};
   for(const valid of [false,true]){
@@ -1489,4 +1491,24 @@ test("protected editing preserves ranges, instrument names, units and references
   assert.equal(result.title,original.title);
   assert.deepEqual(result.refs,original.refs);
   assert.equal(result.blocks[2].text,"말한 시간을 쟀다.");
+});
+
+test("an overlapping draft is discarded before save even after a perfect topic score", async () => {
+  const {libraryIds}=await import("../lib/pipeline");
+  const id=(await libraryIds(2))[0];
+  await enqueue(2,8,{library:true});
+  const pitch={question:"다른 질문처럼 보이나?",knowledge:"knowledge",difference:"design",value:"insight",search:"method",ids:[id]};
+  await advance(pitch);
+  const first=await advance({...ratings,comparison:{...comparison,repeatsCore:true}});
+  assert.equal(first.attempts.length,1);
+  await advance({...pitch,question:"실제로 다른 질문인가?"});
+  await advance(ratings);
+  await advance({analysis:"method",limitations:"sample",sufficient:true,selected:[{id,contribution:"method"}]});
+  const state=await advance({title:"말의 양과 억양",category:"심리학",blocks:[{type:"문단",text:"같은 발견"}],refs:[{id,location:"Methods"}],comparison:{...comparison,newFinding:""}});
+  assert.equal(state.attempts.length,2);
+  assert.equal(state.article,undefined);
+  assert.match(state.attempts[1].reason,/중복/);
+  const [job]=await sql`select stage,status from pipeline_jobs order by created desc limit 1`;
+  assert.equal(job.stage,2);
+  assert.equal(job.status,"대기");
 });

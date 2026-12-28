@@ -53,6 +53,12 @@ export const researchPlan = z.object({
   sufficient: bool,
   selected: z.array(z.object({ id: str, contribution: str.trim().min(1) })),
 });
+export const comparison = z.object({
+  closest: str,
+  overlap: str,
+  newFinding: str,
+  repeatsCore: bool,
+});
 const forms: Record<number, z.ZodObject> = {
   13: z.object({
     choices: z
@@ -80,13 +86,14 @@ const forms: Record<number, z.ZodObject> = {
     ids: z.array(str),
   }),
   3: z.object({
+    comparison,
     ratings: z.array(z.number()),
     fatal: bool,
     duplicate: bool,
     reason: str,
   }),
   4: researchPlan,
-  5: article,
+  5: article.extend({ comparison }),
   6: z.object({ review: str, article }),
   7: visualPlan,
   8: z.object({
