@@ -159,8 +159,8 @@ test("research to reviewed release and independent X approval", async () => {
   );
   await advance({ review: "test", article });
   let { article: id, version: v } = await advance({
-    reason: "test",
-    visual: null,
+    reason: "different measures",
+    visual: {type:"비교",after:1,sources:ids,rows:[{label:"빈도",detail:"얼마나 자주"},{label:"정도",detail:"얼마나 많이"}]},
   });
   const fact = {
     pass: true,
@@ -180,7 +180,9 @@ test("research to reviewed release and independent X approval", async () => {
     issues: [],
   };
   assert.equal(verify(fact, [], article).pass, false);
-  const repair = await advance({ ...fact, pass: false, claims: [] });
+  // A pass covering only the prose cannot approve an unsupported visual.
+  const repair = await advance({ ...fact, claims: ids.map((_:string,i:number)=>({sentence:"S1",quote:"P"+(i+1),supported:true})) });
+  assert.match(repair.feedback,/행별 출처/);
   assert.equal(repair.factRepair, true);
   assert.equal(repair.version, v);
   await assert.rejects(command(id, v, "approve", "tester"));
@@ -333,7 +335,7 @@ test("invalid AI output persisted", async () => {
 });
 
 import { manage, merge } from "../lib/manage";
-import { catalog, note } from "../lib/members";
+import { catalog, note, relatedCards } from "../lib/members";
 import {
   beginOrder,
   complete,
@@ -390,6 +392,13 @@ test("paid projection, anonymous RLS and expert review guard", async () => {
     }
     await sql`insert into published(id,data) values(${id},${json(data)}::text::jsonb)`;
   }
+  const single=await catalog(null,false,paid);
+  assert.equal(single.length,1);
+  assert.equal(single[0].data.blocks.length,1);
+  assert.equal((await catalog(null,false,crypto.randomUUID())).length,0);
+  const cards=await relatedCards(free,"심리학");
+  assert.equal(cards.find(r=>r.id===paid)?.summary,null);
+  assert.ok(!JSON.stringify(cards).includes("secret-content-4829"));
   for (const role of ["anon", "authenticated"]) {
     const rows = await sql.begin(async (t) => {
       await t.unsafe("set local role " + role);
@@ -1371,4 +1380,51 @@ test("worker interruption and malformed X responses recover without posting or r
   assert.equal(done.error,null);
   assert.deepEqual(done.output.choices.map((c:{text:string})=>c.text),lines.slice(2));
   assert.equal((await sql`select 1 from x_posts where body=${lines[2]}`).length,0);
+});
+
+import { comparison, comparisonIndex } from "../lib/article-visual";
+import { insertVisual } from "../lib/pipeline";
+test("comparison preserves qualifiers, and visuals reject unsupported numbers and sources", () => {
+  const contrast =
+    "무쾌감 점수가 높을수록 면담에서 쓴 단어 수가 적고 말한 시간이 짧았다. 반면 억양의 변화는 뚜렷하지 않았다. 말의 양을 비교했다.";
+  const parts = comparison(contrast)!;
+  assert.equal(parts[0].type, "비교");
+  assert.match(parts[0].text, /뚜렷하지 않았다/);
+  assert.equal(comparisonIndex(parts), -1);
+  assert.equal(comparison("검사 결과는 불확실했다."), undefined);
+  const scale = comparison(
+    "PHQ-9에서는 즐거움이 줄어든 빈도를, BDI-II에서는 즐거움이 줄어든 정도를 가져왔다.",
+  )!;
+  assert.match(scale[0].text, /PHQ-9\|즐거움이 줄어든 빈도/);
+  const draft = {
+    title: "순서",
+    category: "심리학",
+    blocks: [
+      { type: "문단" as const, text: "설문" },
+      { type: "문단" as const, text: "결론" },
+    ],
+    refs: [{ id: free, location: "Results" }],
+  };
+  const visual = {
+    after: 1,
+    type: "과정도",
+    sources: [free],
+    rows: [
+      { label: "설문", detail: "묻기" },
+      { label: "응답", detail: "기록" },
+    ],
+  };
+  const result = insertVisual(draft, { reason: "order", visual });
+  assert.equal(result?.blocks[1].type, "과정도");
+  assert.equal(result?.blocks[2].text, "결론");
+  assert.throws(
+    () =>
+      insertVisual(draft, {
+        reason: "order",
+        visual: { ...visual, sources: [paid] },
+      }),
+    /출처/,
+  );
+  visual.rows[0].detail = "효과 85%";
+  assert.throws(() => insertVisual(draft, { reason: "order", visual }), /수치/);
 });

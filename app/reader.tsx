@@ -1,6 +1,11 @@
+import { ArticleLink } from "./article-link";
+import { ArticleFigure } from "./article-figure";
+import { comparisonIndex, comparison } from "../lib/article-visual";
 import { NaverLink, Count } from "./clipboard";
 import { Library, Connections } from "./library";
-import { member, catalog } from "../lib/members";
+import { Suspense } from "react";
+import { z } from "zod";
+import { member, catalog, relatedCards } from "../lib/members";
 import { identify } from "../lib/auth";
 import { readerAction } from "./member-actions";
 import { Reading } from "./reading";
@@ -35,7 +40,8 @@ function Meta({ a }: { a: Article }) {
           <Clock3 size={15} strokeWidth={1.7} />
           {Math.max(
             1,
-            Math.ceil(a.blocks.map((b) => b.text).join("").length / 460),
+            a.minutes ||
+              Math.ceil(a.blocks.map((b) => b.text).join("").length / 460),
           )}
           분 읽기
         </small>
@@ -47,15 +53,55 @@ function Grid({ items }: { items: Article[] }) {
   return (
     <div className="stories">
       {items.map((a) => (
-        <Link prefetch={false} href={"/article/" + a.id} key={a.id}>
-          {a.cover && <img alt="" src={a.cover} />}
+        <ArticleLink id={a.id} paid={a.paid} key={a.id}>
+          {a.cover && (
+            <img loading="lazy" decoding="async" alt="" src={a.cover} />
+          )}
           <Meta a={a} />
           <h3>{a.title}</h3>
           {!a.cover && <p>{a.summary || a.blocks[0]?.text.slice(0, 90)}</p>}
-        </Link>
+        </ArticleLink>
       ))}
     </div>
   );
+}
+async function Related({
+  article,
+  items,
+}: {
+  article: Article;
+  items: Article[];
+}) {
+  const cards =
+    items.length > 1
+      ? items
+          .filter((x) => x !== article)
+          .sort(
+            (x, y) =>
+              Number(y.category === article.category) -
+              Number(x.category === article.category),
+          )
+          .slice(0, 3)
+      : (await relatedCards(article.id, article.category)).map((r) => ({
+          id: r.id,
+          title: r.title,
+          category: r.category,
+          paid: r.paid,
+          locked: r.paid,
+          minutes: Number(r.minutes),
+          summary: r.summary,
+          cover: r.cover,
+          blocks: [],
+          refs: [],
+        }));
+  return cards.length ? (
+    <>
+      <div className="section">
+        <h2>관련 기사</h2>
+      </div>
+      <Grid items={cards} />
+    </>
+  ) : null;
 }
 export function Content({ b }: { b: Block }) {
   const lines = b.text.split("\n");
@@ -79,17 +125,9 @@ export function Content({ b }: { b: Block }) {
     case "정의":
       return <blockquote>{b.text}</blockquote>;
     case "과정도":
-      return (
-        <figure>
-          {lines.map((l, i) => (
-            <div key={i}>
-              {i > 0 && <div>↓</div>}
-              {l}
-            </div>
-          ))}
-          <small>{b.source}</small>
-        </figure>
-      );
+    case "비교":
+    case "표":
+      return <ArticleFigure block={b} />;
     case "인터랙티브":
       return (
         <figure>
@@ -107,8 +145,6 @@ export function Content({ b }: { b: Block }) {
       );
     case "연구 시각화":
     case "개념도":
-    case "비교":
-    case "표":
       return (
         <div className="overflow-auto">
           <table>
@@ -158,13 +194,20 @@ export default async function Reader({
   q: Record<string, string>;
 }) {
   const [page, id] = path;
-  const [{ categories }, uid, admin] = await Promise.all([
+  const sample = local && process.env.LOCAL_PREVIEW === "1";
+  const detail = page === "article";
+  const demo = sample && detail && preview.some((item) => item.id === id);
+  if (detail && !demo && !z.uuid().safeParse(id).success) notFound();
+  // The public projection can start immediately for anonymous readers.
+  const [{ categories }, uid, rows] = await Promise.all([
     settings(),
     member(),
-    process.env.DATABASE_URL ? identify() : null,
+    process.env.DATABASE_URL && page !== "about" && !demo
+      ? identify().then((actor) =>
+          catalog(null, !!actor, detail ? id : undefined),
+        )
+      : [],
   ]);
-  const sample = local && process.env.LOCAL_PREVIEW === "1";
-  const rows = process.env.DATABASE_URL ? await catalog(uid, !!admin) : [];
   const extra = ["account", "features", "concepts", "books"].includes(page);
   const all: Article[] = [
     ...rows.map((r) => ({
@@ -173,19 +216,21 @@ export default async function Reader({
       linked: r.linked,
       minutes: Number(r.minutes),
     })),
-    ...(sample ? preview : []),
+    ...(sample && (!detail || demo) ? preview : []),
   ];
   const a = page === "article" ? all.find((x) => x.id === id) : undefined,
     hero = all[0],
     term = q.q?.trim() || "";
-  const matches = all.filter(
-    (x) =>
-      (!q.category || x.category === q.category) &&
-      [x.title, x.category, ...x.blocks.map((b) => b.text)]
-        .join(" ")
-        .toLowerCase()
-        .includes(term.toLowerCase()),
-  );
+  const matches = detail
+    ? []
+    : all.filter(
+        (x) =>
+          (!q.category || x.category === q.category) &&
+          [x.title, x.category, ...x.blocks.map((b) => b.text)]
+            .join(" ")
+            .toLowerCase()
+            .includes(term.toLowerCase()),
+      );
   const limit = Math.max(9, Number(q.limit) || 9);
   if (
     (page &&
@@ -195,6 +240,7 @@ export default async function Reader({
     path.length > (extra || page === "article" ? 2 : 1)
   )
     notFound();
+  const compareAt = a && !a.locked ? comparisonIndex(a.blocks) : -1;
   const [record] =
     a && uid
       ? await sql`select exists(select from bookmarks where user_id=${uid} and article=${a.id}) saved,(select position from reading_history where user_id=${uid} and article=${a.id}) pos`
@@ -245,12 +291,15 @@ export default async function Reader({
         {!page &&
           (hero ? (
             <>
-              <Link
-                prefetch={false}
+              <ArticleLink
+                featured
+                paid={hero.paid}
+                id={hero.id}
                 className={"hero " + (!hero.cover ? "plain" : "")}
-                href={"/article/" + hero.id}
               >
-                {hero.cover && <img src={hero.cover} alt="" />}
+                {hero.cover && (
+                  <img fetchPriority="high" src={hero.cover} alt="" />
+                )}
                 <div>
                   <Meta a={hero} />
                   <h1>{hero.title}</h1>
@@ -264,7 +313,7 @@ export default async function Reader({
                     기사 읽기 <ArrowRight size={20} />
                   </span>
                 </div>
-              </Link>
+              </ArticleLink>
               {all.length > 1 && (
                 <>
                   <div className="section">
@@ -353,10 +402,18 @@ export default async function Reader({
               <Count id={a.id} />
               <h1>{a.title}</h1>
               {a.locked && <small>미리보기 · 전체 {a.minutes}분 읽기</small>}
-              {a.cover && <img src={a.cover} alt="편집 삽화" />}
+              {a.cover && (
+                <img fetchPriority="high" src={a.cover} alt="편집 삽화" />
+              )}
               {a.blocks.map((b, i) => (
                 <div key={i} id={"block-" + i}>
-                  <Content b={b} />
+                  {i === compareAt ? (
+                    comparison(b.text)?.map((part, j) => (
+                      <Content key={j} b={part} />
+                    ))
+                  ) : (
+                    <Content b={b} />
+                  )}
                 </div>
               ))}
               {a.linked && <NaverLink id={a.id} />}
@@ -364,7 +421,8 @@ export default async function Reader({
                 <div className="refs">
                   <strong>참고문헌</strong>
                   {a.refs.map((r, i) => (
-                    <div key={i}>
+                    <div key={i} id={"ref-" + (i + 1)}>
+                      {i + 1}.{" "}
                       {r.url ? (
                         <a href={r.url} target="_blank" rel="noreferrer">
                           {r.title} ↗
@@ -377,25 +435,13 @@ export default async function Reader({
                   ))}
                 </div>
               )}
-              <Connections id={a.id} />
+              <Suspense fallback={null}>
+                <Connections id={a.id} />
+              </Suspense>
             </article>
-            {all.length > 1 && (
-              <>
-                <div className="section">
-                  <h2>관련 기사</h2>
-                </div>
-                <Grid
-                  items={all
-                    .filter((x) => x !== a)
-                    .sort(
-                      (x, y) =>
-                        Number(y.category === a.category) -
-                        Number(x.category === a.category),
-                    )
-                    .slice(0, 3)}
-                />
-              </>
-            )}
+            <Suspense fallback={null}>
+              <Related article={a} items={all} />
+            </Suspense>
           </>
         )}
         {page === "about" && (

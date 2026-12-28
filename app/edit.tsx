@@ -1,4 +1,5 @@
 "use client";
+import { ArticleFigure } from "./article-figure";
 import { Pending } from "./pending";
 import { useState } from "react";
 import { Block, kinds } from "../lib/model";
@@ -144,6 +145,9 @@ export function Edit({
               onChange={(e) => patch(i, { source: e.target.value })}
             />
           )}
+          {["비교", "표", "과정도"].includes(b.type) && b.text.trim() && (
+            <ArticleFigure block={b} />
+          )}
         </div>
       ))}
       <button
@@ -157,7 +161,7 @@ export function Edit({
       <strong>참고문헌</strong>
       {d.refs.map((r, i) => (
         <div key={r.id}>
-          {sources.find((s) => s.id === r.id)?.title}
+          {i + 1}. {sources.find((s) => s.id === r.id)?.title}
           <input
             required
             placeholder="근거 위치"

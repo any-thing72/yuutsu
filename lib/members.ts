@@ -102,7 +102,17 @@ export function billingMode() {
       ? mode
       : "off";
 }
-export async function catalog(uid: string | null, admin = false) {
+export async function catalog(uid: string | null, admin = false, id?: string) {
+  const only = id ? sql`and p.id=${id}::uuid` : sql``;
   return sql`select p.id,p.paid,n.external_url is not null linked, (select greatest(1,ceil(sum(length(b->>'text'))/460.0)) from jsonb_array_elements(p.data->'blocks') b) minutes,case when not p.paid or ${admin} then p.data
- else jsonb_build_object('id',p.id,'title',p.data->'title','category',p.data->'category','cover',p.data->'cover','locked',true,'refs','[]'::jsonb,'blocks',coalesce((select jsonb_agg(b order by n) from jsonb_array_elements(p.data->'blocks') with ordinality as x(b,n) where n<=coalesce(c.preview,0) and n<jsonb_array_length(p.data->'blocks')),'[]'::jsonb)) end as data from published p left join confirmed_naver n on n.article_id=p.id left join content_access_policies c on c.article=p.id where published_at<=now() order by published_at desc`;
+ else jsonb_build_object('id',p.id,'title',p.data->'title','category',p.data->'category','cover',p.data->'cover','locked',true,'refs','[]'::jsonb,'blocks',coalesce((select jsonb_agg(b order by n) from jsonb_array_elements(p.data->'blocks') with ordinality as x(b,n) where n<=coalesce(c.preview,0) and n<jsonb_array_length(p.data->'blocks')),'[]'::jsonb)) end as data from published p left join confirmed_naver n on n.article_id=p.id left join content_access_policies c on c.article=p.id where published_at<=now() ${only} order by published_at desc`;
+}
+
+// Card data only. Never send a paid excerpt or a reference through recommendations.
+export async function relatedCards(id: string, category: string) {
+  return sql`select p.id,p.paid,p.data->>'category' category,p.data->>'title' title,p.data->>'cover' cover,
+    case when not p.paid then left(p.data->'blocks'->0->>'text',90) end summary,
+    case when not p.paid then (select greatest(1,ceil(sum(length(b->>'text'))/460.0)) from jsonb_array_elements(p.data->'blocks') b) end minutes
+    from published p where p.published_at<=now() and p.id<>${id}
+    order by (p.data->>'category'=${category}) desc, p.published_at desc limit 3`;
 }

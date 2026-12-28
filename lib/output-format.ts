@@ -29,6 +29,20 @@ export const improvement = z.object({
     })
     .nullable(),
 });
+export const visualPlan = z.object({
+  reason: str,
+  visual: z
+    .object({
+      type: z.enum(["비교", "과정도"]),
+      after: z.number().int().min(1),
+      rows: z
+        .array(z.object({ label: str, detail: str }))
+        .min(2)
+        .max(4),
+      sources: z.array(str).min(1),
+    })
+    .nullable(),
+});
 const forms: Record<number, z.ZodObject> = {
   13: z.object({
     choices: z
@@ -64,10 +78,7 @@ const forms: Record<number, z.ZodObject> = {
   4: z.object({ analysis: str, limitations: str, sufficient: bool }),
   5: article,
   6: z.object({ review: str, article }),
-  7: z.object({
-    reason: str,
-    visual: z.object({ type: z.enum(["비교", "목록"]), text: str }).nullable(),
-  }),
+  7: visualPlan,
   8: z.object({
     sensitive: bool,
     help: bool,

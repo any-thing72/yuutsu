@@ -206,14 +206,16 @@ export async function Library({
 }
 export async function Connections({ id }: { id: string }) {
   if (id.startsWith("reading-")) return null;
-  const concepts =
-    await sql`select c.* from article_concepts r join concepts c on r.concept=c.id where article=${id} and approved`;
-  const collections =
-    await sql`select c.* from collection_articles r join editorial_collections c on r.collection=c.id where article=${id} and approved`;
-  const [review] =
-    await sql`select e.* from expert_reviews e join articles a on e.article=a.id and e.version=a.version where a.id=${id}`;
-  const fixes =
-    await sql`select notice,created from correction_records where article=${id} order by created desc`;
+  const [links] = await sql`select
+    (select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name)) from article_concepts r join concepts c on r.concept=c.id where article=${id} and approved) concepts,
+    (select jsonb_agg(jsonb_build_object('id',c.id,'title',c.title,'kind',c.kind)) from collection_articles r join editorial_collections c on r.collection=c.id where article=${id} and approved) collections,
+    (select jsonb_build_object('reviewer',e.reviewer,'details',e.details) from expert_reviews e join articles a on e.article=a.id and e.version=a.version where a.id=${id}) review,
+    (select jsonb_agg(jsonb_build_object('notice',notice,'created',created) order by created desc) from correction_records where article=${id}) fixes`;
+  const concepts: { id: string; name: string }[] = links.concepts ?? [];
+  const collections: { id: string; title: string; kind: string }[] =
+    links.collections ?? [];
+  const review = links.review;
+  const fixes: { notice: string; created: string }[] = links.fixes ?? [];
   return (
     <div className="connections">
       {concepts.map((x) => (
@@ -237,7 +239,7 @@ export async function Connections({ id }: { id: string }) {
       )}
       {fixes.map((f) => (
         <p key={String(f.created)}>
-          정정　{day(f.created)}　{f.notice}
+          정정　{day(new Date(f.created))}　{f.notice}
         </p>
       ))}
     </div>
