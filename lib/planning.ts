@@ -58,11 +58,17 @@ export async function proposal(
       (kind !== "월간" || p.chapters.length >= 2),
     "특집 구성 부족",
   );
+  // Compare research across the issue. Each chapter can focus on one study.
+  const studies = new Set(p.chapters.flatMap(chapter => chapter.refs.map(ref => ref.id)));
+  if (studies.size < 2 && p.ids.length) {
+    const linked = await t`select distinct source_id from article_citations where article_id in ${t(p.ids)}`;
+    for (const row of linked) if (row.source_id) studies.add(row.source_id);
+  }
+  check(studies.size >= 2, "특집 전체에서 비교할 연구가 필요합니다.");
   const allIds = [];
   for (const chapter of p.chapters) {
     check(
-      chapter.refs.length >= 2 &&
-        chapter.refs.every((ref) => docs.some((d) => d.id === ref.id)),
+      chapter.refs.every((ref) => docs.some((d) => d.id === ref.id && d.sections.length)),
       "특집 근거 부족",
     );
     check(

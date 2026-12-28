@@ -135,7 +135,7 @@ test("research to reviewed release and independent X approval", async () => {
     difference: "test",
   });
   await advance(ratings);
-  await advance({ analysis: "test", limitations: "test", sufficient: true });
+  await advance({ analysis: "test", limitations: "test", sufficient: true, selected: ids.map((id:string)=>({id,contribution:"answer"})) });
   const article = {
     title: "Test",
     category: "심리학",
@@ -163,6 +163,8 @@ test("research to reviewed release and independent X approval", async () => {
     visual: {type:"비교",after:1,sources:ids,rows:[{label:"빈도",detail:"얼마나 자주"},{label:"정도",detail:"얼마나 많이"}]},
   });
   const fact = {
+    focused: true,
+    answersTitle: true,
     pass: true,
     sensitive: false,
     help: false,
@@ -289,6 +291,8 @@ test("resubmission, scheduled publication and source changes", async () => {
   const source = refs[0];
   await rerun(r.id);
   await advance({
+    focused: true,
+    answersTitle: true,
     pass: true,
     sensitive: false,
     help: false,
@@ -552,7 +556,7 @@ test("concept, weekly and monthly planning stay private with review jobs and mon
       intro: "test",
       ids: [free],
       concept_ids: [],
-      chapters: [chapter, { ...chapter, title: "새 질문" }],
+      chapters: [{...chapter,refs:[refs[0]]}, { ...chapter, title: "새 질문",refs:[refs[1]] }],
     };
     await step();
     const [r] =
@@ -1196,7 +1200,7 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
     };
     await enqueue(2, 2, { library: true });
     await advance({ ...single, ids: null });
-    await advance({ ...single, ids: [ids[0], ids[0]] });
+    await advance({ ...single, ids: null });
     assert.equal(
       (
         await sql`select status from pipeline_jobs order by created desc limit 1`
@@ -1208,7 +1212,10 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
       0,
     );
     await enqueue(2, 4, { library: true });
-    assert.equal((await advance(single)).rejectedQuestion, single.question);
+    assert.deepEqual((await advance(single)).ids, single.ids);
+    await advance(ratings);
+    await advance({analysis:"A",limitations:"L",sufficient:true,selected:[{id:ids[0],contribution:"direct"}]});
+    await enqueue(2,4,{library:true});
     await advance({
       ids,
       question: "Archive?",
@@ -1218,7 +1225,9 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
       difference: "d",
     });
     await advance(ratings);
-    await advance({ analysis: "A", limitations: "L", sufficient: true });
+    const focused = await advance({ analysis: "A", limitations: "L", sufficient: true,
+      selected:[{id:ids[0],contribution:"answers the question"}] });
+    assert.deepEqual(focused.ids,[ids[0]]);
     // Rejected scores start a new question, not another rating of the same one.
     await enqueue(2, 8, { library: true });
     const low = { ...ratings, ratings: [0.7, 0.9, 0.6, 0.8, 0.65] };
@@ -1255,7 +1264,7 @@ test("nested JATS licence, fallback, reuse and archive-based discovery without f
     assert.equal(repeated.attempts.length, 2);
     await advance({ ...single, ids, question: "Different?" });
     await advance(ratings);
-    await advance({ analysis: "A", limitations: "L", sufficient: false });
+    await advance({ analysis: "A", limitations: "L", sufficient: false, selected: [] });
     await advance({ ...single, ids, question: "Fourth?" });
     await advance(low);
     const invalid = await advance({
@@ -1421,4 +1430,43 @@ test("visuals are optional, placed in the draft once and reject unsupported numb
   );
   visual.rows[0].detail = "효과 85%";
   assert.throws(() => insertVisual(draft, { reason: "order", visual }), /수치/);
+});
+
+
+test("one study can reach review, but a tangential ending returns to editing", async () => {
+  await sql`update settings set data='{"enabled":true,"daily":100,"budget":10}'`;
+  const {libraryIds}=await import("../lib/pipeline");
+  const ids=await libraryIds(2);
+  const id=ids[0];
+  const {outputFormat}=await import("../lib/output-format");
+  const schema=outputFormat(2,{sources:[id],sentences:[],passages:[]}) as any;
+  assert.match(JSON.stringify(schema.schema.properties.ids), /"minItems":1/);
+  await enqueue(2,8,{library:true});
+  const pitch={question:"How was it measured?",knowledge:"method",difference:"design",value:"insight",search:"method",ids:[id]};
+  await advance(pitch);
+  await advance({...ratings,ratings:[0.7,0.9,0.6,0.8,0.65]});
+  const improved = await advance({diagnosis:"focus",revision:{
+    ...pitch,question:"What did the measurement capture?",knowledge:"measurement", opening:"opening",
+    takeaway:"answer",limitation:"limits",evidence:[{passage:"P1",supports:"method"}]
+  }});
+  assert.deepEqual(improved.ids,[id]);
+  await advance(ratings);
+  await advance({analysis:"design",limitations:"sample",sufficient:true,selected:[{id,contribution:"method"}]});
+  const article={title:"What did the measurement capture?",category:"심리학",blocks:[{type:"문단",text:"Answer."}],refs:[{id,location:"Methods"}]};
+  const draft=await advance(article);
+  const feedback={pass:true,focused:true,answersTitle:true,issues:[],readability:"ok",reason:"ok",
+      sensitive:false,help:false,claims:[{sentence:"S1",quote:"P1",supported:true}]};
+  for(const valid of [false,true]){
+    await advance({article,review:"focus"});
+    await advance({reason:"text alone",visual:null});
+    const state=await advance({...feedback,focused:valid,answersTitle:valid});
+    if(!valid){
+      assert.equal(state.factRepair,true);
+      assert.match(state.feedback,/무관한 연구/);
+      assert.match(state.feedback,/제목에 직접/);
+    }
+  }
+  const [item]=await sql`select status from articles where id=${draft.article}`;
+  assert.equal(item.status,"검토 대기");
+  assert.equal((await sql`select 1 from published where id=${draft.article}`).length,0);
 });

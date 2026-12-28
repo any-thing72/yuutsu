@@ -24,7 +24,7 @@ export const improvement = z.object({
       limitation: str,
       evidence: z
         .array(z.object({ passage: str, supports: str }))
-        .min(2)
+        .min(1)
         .max(6),
     })
     .nullable(),
@@ -42,6 +42,12 @@ export const visualPlan = z.object({
       sources: z.array(str).min(1),
     })
     .nullable(),
+});
+export const researchPlan = z.object({
+  analysis: str.trim().min(1),
+  limitations: str.trim().min(1),
+  sufficient: bool,
+  selected: z.array(z.object({ id: str, contribution: str.trim().min(1) })),
 });
 const forms: Record<number, z.ZodObject> = {
   13: z.object({
@@ -75,11 +81,13 @@ const forms: Record<number, z.ZodObject> = {
     duplicate: bool,
     reason: str,
   }),
-  4: z.object({ analysis: str, limitations: str, sufficient: bool }),
+  4: researchPlan,
   5: article,
   6: z.object({ review: str, article }),
   7: visualPlan,
   8: z.object({
+    focused: bool,
+    answersTitle: bool,
     sensitive: bool,
     help: bool,
     readability: str,
@@ -103,14 +111,21 @@ export function outputFormat(
   stage: number,
   anchors?: { sentences: string[]; passages: string[]; sources?: string[] },
 ) {
-  // Discovery can decline when no pair answers the same question.
+  // Discovery can decline when the available texts cannot support a good question.
   if (stage === 2 && anchors?.sources?.length) {
     return zodTextFormat(
       forms[2].extend({
-        ids: z.array(z.enum(anchors.sources)).min(2).max(3).nullable(),
+        ids: z.array(z.enum(anchors.sources)).min(1).max(3).nullable(),
       }),
       "library_question",
     );
+  }
+  if (stage === 4 && anchors?.sources?.length) {
+    const selected = z.array(z.object({
+      id: z.enum(anchors.sources),
+      contribution: str,
+    }));
+    return zodTextFormat(researchPlan.extend({selected}), "article_research");
   }
   if (stage === 8 && anchors) {
     const schema = forms[8].extend({

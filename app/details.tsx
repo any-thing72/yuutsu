@@ -1,4 +1,8 @@
 const labels: Record<string, string> = {
+  selected: "선정한 연구",
+  contribution: "답에 보태는 근거",
+  focused: "모든 문단이 질문과 관련됨",
+  answersTitle: "결말에서 제목의 질문에 답함",
   diagnosis: "편집이 필요한 이유",
   revision: "수정안",
   usable: "재평가 가능",
