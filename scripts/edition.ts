@@ -60,7 +60,8 @@ try {
     const [job] =
       mode === "resume"
         ? await sql`update pipeline_jobs j set status='대기',updated=now()
-          where j.id=${process.env.ARTICLE_ID || ""}::uuid and j.status='수정 대기'
+          where j.id=${process.env.ARTICLE_ID || ""}::uuid and (j.status='수정 대기' or (j.status='실패' and j.stage=6
+            and j.context->>'numberRetry'='true' and j.error like '가독성 재편집에서도 수치가 달라%'))
           and ((j.stage=13 and j.until_stage=13) or
               (j.stage=6 and j.until_stage=8 and exists(
                 select from articles a where a.id::text=j.context->>'article'

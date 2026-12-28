@@ -157,7 +157,9 @@ test("research to reviewed release and independent X approval", async () => {
       .version,
     1,
   );
-  await advance({ review: "test", article });
+  const restored = await advance({ review: "test", edits: [{target:"B0",text:"Test 999명."}] });
+  assert.equal(restored.version, 2);
+  assert.equal(restored.numberRetry, undefined);
   let { article: id, version: v } = await advance({
     reason: "different measures",
     visual: {type:"비교",after:1,sources:ids,rows:[{label:"빈도",detail:"얼마나 자주"},{label:"정도",detail:"얼마나 많이"}]},
@@ -1469,4 +1471,22 @@ test("one study can reach review, but a tangential ending returns to editing", a
   const [item]=await sql`select status from articles where id=${draft.article}`;
   assert.equal(item.status,"검토 대기");
   assert.equal((await sql`select 1 from published where id=${draft.article}`).length,0);
+});
+
+test("protected editing preserves ranges, instrument names, units and references", async () => {
+  const {applyProtectedEdit} = await import("../lib/pipeline");
+  const original = {title:"면담",category:"심리학",blocks:[
+    {type:"문단" as const,text:"18-35세 45명(80% 여성), HRSD-17"},
+    {type:"문단" as const,text:"표본(N=45)"},
+    {type:"문단" as const,text:"말의 양을 보았다."}
+  ],refs:[{id:"6ae744bf-ce42-4a89-93ab-3ff03463e217",location:"Methods"}]};
+  const result = applyProtectedEdit(original,{review:"검토",edits:[
+    {target:"B0",text:"성인 대상"}, {target:"B1",text:"표본"},
+    {target:"B2",text:"말한 시간을 쟀다."},{target:"title",text:"99명"},
+    {target:"refs",text:"삭제"}
+  ]});
+  assert.deepEqual(result.blocks.slice(0,2),original.blocks.slice(0,2));
+  assert.equal(result.title,original.title);
+  assert.deepEqual(result.refs,original.refs);
+  assert.equal(result.blocks[2].text,"말한 시간을 쟀다.");
 });

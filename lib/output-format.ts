@@ -10,6 +10,10 @@ const article = z.object({
   ),
   refs: z.array(z.object({ id: str, location: str })),
 });
+export const protectedEdit = z.object({
+  review: str,
+  edits: z.array(z.object({ target: str, text: str })),
+});
 export const improvement = z.object({
   diagnosis: str,
   revision: z
@@ -111,6 +115,8 @@ export function outputFormat(
   stage: number,
   anchors?: { sentences: string[]; passages: string[]; sources?: string[] },
 ) {
+  if (stage === 6 && anchors)
+    return zodTextFormat(protectedEdit, "protected_edit");
   // Discovery can decline when the available texts cannot support a good question.
   if (stage === 2 && anchors?.sources?.length) {
     return zodTextFormat(

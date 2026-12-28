@@ -1,4 +1,4 @@
-import { outputFormat, improvement, visualPlan, researchPlan } from "./output-format";
+import { protectedEdit, outputFormat, improvement, visualPlan, researchPlan } from "./output-format";
 import { proposal as plan } from "./planning";
 import OpenAI from "openai";
 import { z } from "zod";
@@ -365,6 +365,29 @@ export function articleNumbers(a: z.infer<typeof draft>) {
     .sort();
 }
 
+type Draft = z.infer<typeof draft>;
+function editableParts(article: Draft) {
+  const parts = new Map<string, string>();
+  if (!/\d/.test(article.title)) parts.set("title", article.title);
+  article.blocks.forEach((b, i) => {
+    if (["문단", "소제목", "정의"].includes(b.type) && !/\d/.test(b.text))
+      parts.set("B" + i, b.text);
+  });
+  return parts;
+}
+
+export function applyProtectedEdit(original: Draft, raw: unknown) {
+  const article = draft.parse(original);
+  const allowed = editableParts(article);
+  const { edits } = protectedEdit.parse(raw);
+  for (const { target, text } of edits) {
+    if (!allowed.delete(target) || !text.trim() || /\d/.test(text)) continue;
+    if (target === "title") article.title = text.trim();
+    else article.blocks[Number(target.slice(1))].text = text.trim();
+  }
+  return article;
+}
+
 export function insertVisual(article: z.infer<typeof draft>, raw: unknown) {
   const { visual } = visualPlan.parse(raw);
   if (!visual || article.blocks.some(b =>
@@ -598,6 +621,7 @@ async function execute(
   const link = process.env.SITE_URL + "/article/" + c.article;
   const web = stage === 3 ? await webSearch(topic.question) : null;
   if (stage === 12) await sql.begin((t) => verified(t, c.article!, c.version!));
+  const protectedMode = stage === 6 && c.numberRetry;
   const input =
     stage === 7
       ? { article, sources: docs.map(d=>({id:d.id,title:d.title})) }
@@ -615,9 +639,10 @@ async function execute(
             web,
             research: stage === 6 ? undefined : c.research,
             ...(stage === 6 && article ? {
+              수정가능: protectedMode ? Object.fromEntries(editableParts(article)) : undefined,
               원고의수치: articleNumbers(article),
               수치규칙: c.numberRetry
-                ? "직전 편집은 수치 불일치로 폐기됐다. 원래 article만 다시 편집한다. 원고의수치 목록이 비면 제목과 본문에 숫자를 전혀 쓰지 않는다. 자료 UUID는 refs에만 사용한다."
+                ? "숫자가 있는 부분은 고정했다. 수정가능에 있는 부분만 편집한다."
                 : "제목과 본문의 수치를 추가·교체·삭제하지 않는다.",
             } : {}),
             kind: c.kind,
@@ -697,7 +722,7 @@ async function execute(
         .slice(0, Math.floor(400 / input.docs.length));
     }
   }
-  const anchors =
+  const anchors = protectedMode ? { sentences: [], passages: [] } :
     (stage === 2 || stage === 4)
       ? { sources: docs.filter(d => d.sections.length).map(d => String(d.id)), sentences: [], passages: [] }
       : stage === 8 && "docs" in input && input.docs
@@ -708,8 +733,11 @@ async function execute(
             ),
           }
         : undefined;
-  await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] })}::text::jsonb where id=${run}`;
-  const raw = await generate(run, cfg, stage, json(input), anchors);
+  const extra = protectedMode
+    ? " 이번에는 전체 원고 반환 지시를 취소한다. edits에 수정가능의 키(target)와 바꿀 문장 전체(text)만 담는다. 숫자를 추가하지 않는다. 수정할 것이 없으면 빈 배열을 반환한다. 고정된 부분의 문제점은 review에 남긴다."
+    : "";
+  await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] + extra })}::text::jsonb where id=${run}`;
+  const raw = await generate(run, cfg, stage, json(input), anchors, extra);
   return {
     out: raw,
     apply: async (t: Tx) => {
@@ -787,7 +815,8 @@ async function execute(
           return "근거 부족";
         }
       } else if (stage === 5 || stage === 6) {
-        const data = draft.parse(stage === 5 ? raw : raw.article);
+        const data = protectedMode ? applyProtectedEdit(article, raw)
+          : draft.parse(stage === 5 ? raw : raw.article);
         check(
           cfg.categories.includes(data.category) &&
             new Set(data.refs.map(r => r.id)).size === data.refs.length &&
@@ -802,10 +831,14 @@ async function execute(
         }
         if (stage === 6) {
           if (json(articleNumbers(data)) !== json(articleNumbers(article))) {
-            check(!c.numberRetry && (c.retries?.[6] ?? 0) < 2, "가독성 재편집에서도 수치가 달라 원본을 보존하고 중단했습니다.");
+            check(!protectedMode, "가독성 재편집에서도 수치가 달라 원본을 보존하고 중단했습니다.");
             c.numberRetry = true;
-            c.retries = { ...c.retries, 6: (c.retries?.[6] ?? 0) + 1 };
+
             return "수치 불일치 · 원본 재편집";
+          }
+          if (protectedMode) {
+            raw.review = "수치 포함 문단은 원본 유지 · " + text.parse(raw.review);
+            delete c.numberRetry;
           }
           data.cover = article.cover;
         }
