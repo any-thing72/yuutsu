@@ -1382,20 +1382,8 @@ test("worker interruption and malformed X responses recover without posting or r
   assert.equal((await sql`select 1 from x_posts where body=${lines[2]}`).length,0);
 });
 
-import { comparison, comparisonIndex } from "../lib/article-visual";
 import { insertVisual } from "../lib/pipeline";
-test("comparison preserves qualifiers, and visuals reject unsupported numbers and sources", () => {
-  const contrast =
-    "무쾌감 점수가 높을수록 면담에서 쓴 단어 수가 적고 말한 시간이 짧았다. 반면 억양의 변화는 뚜렷하지 않았다. 말의 양을 비교했다.";
-  const parts = comparison(contrast)!;
-  assert.equal(parts[0].type, "비교");
-  assert.match(parts[0].text, /뚜렷하지 않았다/);
-  assert.equal(comparisonIndex(parts), -1);
-  assert.equal(comparison("검사 결과는 불확실했다."), undefined);
-  const scale = comparison(
-    "PHQ-9에서는 즐거움이 줄어든 빈도를, BDI-II에서는 즐거움이 줄어든 정도를 가져왔다.",
-  )!;
-  assert.match(scale[0].text, /PHQ-9\|즐거움이 줄어든 빈도/);
+test("visuals are optional, placed in the draft once and reject unsupported numbers and sources", () => {
   const draft = {
     title: "순서",
     category: "심리학",
@@ -1414,7 +1402,13 @@ test("comparison preserves qualifiers, and visuals reject unsupported numbers an
       { label: "응답", detail: "기록" },
     ],
   };
+  assert.equal(insertVisual(draft, {reason:"서술만으로 충분함", visual:null}), null);
   const result = insertVisual(draft, { reason: "order", visual });
+  assert.equal(draft.blocks.length, 2);
+  assert.equal(insertVisual(result!, {reason:"retry", visual}), null);
+  const compared = insertVisual(draft, {reason:"두 기준", visual:{...visual,type:"비교"}});
+  assert.equal(compared?.blocks[1].type, "비교");
+  assert.equal(compared?.blocks[1].source, "참고문헌 1");
   assert.equal(result?.blocks[1].type, "과정도");
   assert.equal(result?.blocks[2].text, "결론");
   assert.throws(

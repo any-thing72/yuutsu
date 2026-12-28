@@ -1,6 +1,5 @@
 import { ArticleLink } from "./article-link";
 import { ArticleFigure } from "./article-figure";
-import { comparisonIndex, comparison } from "../lib/article-visual";
 import { NaverLink, Count } from "./clipboard";
 import { Library, Connections } from "./library";
 import { Suspense } from "react";
@@ -240,7 +239,6 @@ export default async function Reader({
     path.length > (extra || page === "article" ? 2 : 1)
   )
     notFound();
-  const compareAt = a && !a.locked ? comparisonIndex(a.blocks) : -1;
   const [record] =
     a && uid
       ? await sql`select exists(select from bookmarks where user_id=${uid} and article=${a.id}) saved,(select position from reading_history where user_id=${uid} and article=${a.id}) pos`
@@ -407,13 +405,7 @@ export default async function Reader({
               )}
               {a.blocks.map((b, i) => (
                 <div key={i} id={"block-" + i}>
-                  {i === compareAt ? (
-                    comparison(b.text)?.map((part, j) => (
-                      <Content key={j} b={part} />
-                    ))
-                  ) : (
-                    <Content b={b} />
-                  )}
+                  <Content b={b} />
                 </div>
               ))}
               {a.linked && <NaverLink id={a.id} />}
