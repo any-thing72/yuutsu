@@ -415,6 +415,7 @@ export async function rerun(runId: string) {
       await t`select r.*,j.until_stage from agent_runs r join pipeline_jobs j on j.id=r.job_id where r.id=${runId}`;
     check(r && r.status !== "실행 중", "완료된 단계가 아닙니다.");
     const c = r.input.context;
+    delete c.retries;
     if (r.stage >= 3 && r.stage <= 8) {
       const [a] = c.article
         ? await t`select * from articles where id=${c.article} for update`

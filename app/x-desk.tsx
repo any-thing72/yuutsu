@@ -444,7 +444,7 @@ export async function XDesk({
             )}
             {r.error && <p>{r.error}</p>}
             {r.status === "완료" &&
-              r.output.choices.map((c: Row, i: number) => (
+              r.output?.choices?.map((c: Row, i: number) => (
                 <Link
                   className="row"
                   key={i}

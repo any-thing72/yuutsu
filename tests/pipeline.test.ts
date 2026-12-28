@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { sql, json } from "../lib/db";
 import { acquire, collect, extract, remember } from "../lib/research";
-import { score, step, verify, reserve } from "../lib/pipeline";
+import { score, step, verify, reserve, recoverInterrupted } from "../lib/pipeline";
 import { command, save, enqueue, reconcile, rerun } from "../lib/editor";
 import { dispatch, tick } from "../lib/dispatch";
 import { defaults } from "../lib/model";
@@ -158,7 +158,7 @@ test("research to reviewed release and independent X approval", async () => {
     1,
   );
   await advance({ review: "test", article });
-  const { article: id, version: v } = await advance({
+  let { article: id, version: v } = await advance({
     reason: "test",
     visual: null,
   });
@@ -180,6 +180,15 @@ test("research to reviewed release and independent X approval", async () => {
     issues: [],
   };
   assert.equal(verify(fact, [], article).pass, false);
+  const repair = await advance({ ...fact, pass: false, claims: [] });
+  assert.equal(repair.factRepair, true);
+  assert.equal(repair.version, v);
+  await assert.rejects(command(id, v, "approve", "tester"));
+  await advance({ review: "rechecked", article });
+  const corrected = await advance({reason: "test", visual: null});
+  assert.equal(corrected.article, id);
+  assert.equal(corrected.version, v + 1);
+  v = corrected.version;
   await assert.rejects(command(id, v, "approve", "tester"));
   await advance({
     ...fact,
@@ -317,8 +326,10 @@ test("invalid AI output persisted", async () => {
       .error,
     /JSON/,
   );
+  assert.equal((await sql`select status from pipeline_jobs order by created desc limit 1`)[0].status,"대기");
+  await advance({ ids: testRecords.map(r => r.title), question: "bad" });
   await sql`update settings set data='{}'`;
-  await tick();
+  await assert.rejects(tick(), /편집국/);
 });
 
 import { manage, merge } from "../lib/manage";
@@ -1114,9 +1125,11 @@ test("manual full run keeps processing after a timeout and stops before AI if no
     await sql`update pipeline_jobs set status='테스트 종료' where status='대기'`;
     await enqueue(1, 8, { ids: [a] });
     await step();
+    await step();
+    await step();
     const [failed] =
       await sql`select status,error from pipeline_jobs order by created desc limit 1`;
-    assert.equal(attempts, 2);
+    assert.equal(attempts, 6);
     assert.equal(failed.status, "실패");
     assert.match(failed.error, /응답 시간 초과/);
     await enqueue(1, 1, { ids: [a, b] });
@@ -1282,6 +1295,7 @@ test("scheduled collection releases unique queue slot on both success and failur
       await enqueue(0, 1, { draftAfterCollection: true });
       await step();
       if (success) await step();
+      else { await step(); await step(); }
       const pending =
         await sql`select stage,until_stage,context from pipeline_jobs where status='대기'`;
       assert.equal(pending.length, 1);
@@ -1335,4 +1349,26 @@ test("X response requires three choices before filtering", async () => {
   const schema = outputFormat(13) as any;
   assert.equal(schema.schema.properties.choices.minItems, 3);
   assert.equal(schema.schema.properties.choices.maxItems, 3);
+});
+
+
+test("worker interruption and malformed X responses recover without posting or recycling old choices", async () => {
+  await sql`update settings set data='{"enabled":true}'`;
+  const [job] = await sql`insert into pipeline_jobs(stage,until_stage,context,status) values(13,13,'{"kind":"공감형","topic":"x:test"}','실행 중') returning id`;
+  await recoverInterrupted();
+  ai = { choices: [] };
+  const failures: number[] = [];
+  await step(n=>failures.push(n),job.id);
+  const [pending] = await sql`select * from pipeline_jobs where id=${job.id}`;
+  assert.equal(pending.status,"대기");
+  assert.equal(pending.context.retries[13],2);
+  const lines = ["마음 한켠에 남은 낯섦이 자리한다.", "계획을 짤 때와 그날 아침에 하고 싶은 일이 왜 다를까?", "답장을 미루다 보니 이제는 늦은 이유부터 써야 한다.", "모처럼 일찍 퇴근해 놓고 집 앞 벤치에 한참 앉아 있었다."];
+  ai = {choices:lines.map(text=>({text,claim:false,safe:true,novel:true,reason:"test",link:"none"}))};
+  await step(n=>failures.push(n),job.id);
+  const [done] = await sql`select j.status,j.error,r.output from pipeline_jobs j join agent_runs r on j.id=r.job_id where j.id=${job.id} and r.status='완료'`;
+  assert.deepEqual(failures,[]);
+  assert.equal(done.status,"완료");
+  assert.equal(done.error,null);
+  assert.deepEqual(done.output.choices.map((c:{text:string})=>c.text),lines.slice(2));
+  assert.equal((await sql`select 1 from x_posts where body=${lines[2]}`).length,0);
 });

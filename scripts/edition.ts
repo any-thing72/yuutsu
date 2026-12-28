@@ -1,6 +1,6 @@
 import { save } from "../lib/editor";
 import { sql, json, settings } from "../lib/db";
-import { step } from "../lib/pipeline";
+import { step, recoverInterrupted } from "../lib/pipeline";
 const lock = await sql.reserve();
 try {
   const mode = process.argv[2];
@@ -33,13 +33,14 @@ try {
   )
     throw Error("자동화와 API 키 확인 필요");
   if (mode === "candidates") {
+    await recoverInterrupted(true);
     // Only process existing candidate requests. Never run publication dispatch.
     const rows =
       await sql`select id from pipeline_jobs where stage=13 and until_stage=13 and status='대기' order by created limit 10`;
     for (const row of rows) {
-      await step(() => {
+      while (await step(() => {
         process.exitCode = 1;
-      }, row.id);
+      }, row.id)) {}
       const [job] =
         await sql`select status from pipeline_jobs where id=${row.id}`;
       console.log("X candidates", job.status);
@@ -90,7 +91,7 @@ try {
             })
           : await sql`insert into pipeline_jobs(stage,until_stage,context) values(${verify ? 8 : draft ? 2 : 0},${draft || verify ? 8 : 1},${json(verify ? { article: target.id, version: target.version } : { library: draft })}::text::jsonb) returning id`;
     if (!job) throw Error("재개할 비공개 작업과 버전을 확인하세요.");
-    for (let i = 0; i < (draft ? 32 : 9); i++) {
+    for (let i = 0; i < (draft ? 48 : 18); i++) {
       if (!(await step(undefined, job.id))) break;
       const [j] =
         await sql`select stage,status from pipeline_jobs where id=${job.id}`;

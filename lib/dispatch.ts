@@ -2,7 +2,7 @@ import { xToken, xEnabled } from "./x-oauth";
 import { pendingPackages } from "./package";
 import { sql, settings, json } from "./db";
 import { release, check, xPosts, enqueue } from "./editor";
-import { failure, step } from "./pipeline";
+import { failure, step, recoverInterrupted } from "./pipeline";
 import { autoBrief, currentX, finalText, logX } from "./x";
 async function send(
   text: string,
@@ -89,8 +89,7 @@ export async function tick(xOnly = false) {
       while (await dispatch(true)) {}
       return;
     }
-    await sql`update agent_runs set status='실패',error='워커 중단' where status='실행 중'`;
-    await sql`update pipeline_jobs set status='실패',error='워커 중단' where status='실행 중'`;
+    await recoverInterrupted();
     await sql`update publication_jobs set status='확인 필요',error='워커 중단' where status='발행 중' and (started_at is null or started_at<now()-interval '10 minutes')`;
 
     await sql`update x_posts set state='확인 필요',failure='전송 중 워커 중단' where state='발행 중' and updated<now()-interval '10 minutes'`;
@@ -100,7 +99,7 @@ export async function tick(xOnly = false) {
     if (cfg.enabled && process.env.OPENAI_API_KEY)
       await sql.begin(async (t) => {
         const changed =
-          await t`update settings set last_run=now() where (last_run is null or last_run<=now()-${cfg.hours}*interval '1 hour') and not exists(select 1 from pipeline_jobs where status='대기') and (select count(*) from article_versions where version=1 and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul'))<${cfg.daily} returning id`;
+          await t`update settings set last_run=now() where (last_run is null or last_run<=now()-${cfg.hours}*interval '1 hour') and not exists(select 1 from pipeline_jobs where status='대기' and stage<>13) and (select count(*) from article_versions where version=1 and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul'))<${cfg.daily} returning id`;
         if (changed.length) {
           await enqueue(0, 1, { draftAfterCollection: true }, t);
         }

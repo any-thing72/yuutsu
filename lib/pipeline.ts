@@ -8,8 +8,10 @@ import { check, draft, save, storePosts, enqueue } from "./editor";
 import { collect, acquire } from "./research";
 type Config = typeof defaults;
 import { prepare, verified } from "./naver";
-import { xSourceEligible, sourceInfo, recentX, candidates, logX } from "./x";
+import { xSourceEligible, sourceInfo, recentX, candidates, empathyBrief, empathyStyle, previousCandidates, logX } from "./x";
 type Context = {
+  retries?: Record<string, number>;
+  factRepair?: boolean;
   library?: boolean;
   rejectedQuestion?: string;
   numberRetry?: boolean;
@@ -69,7 +71,7 @@ const prompts = [
     articleFormat +
     "]}",
   '네이버 프리미엄콘텐츠용 원고를 구성한다. 제목과 본문, 도표와 서지는 시스템이 그대로 보존한다. 본문 문단에서 독자에게 핵심 질문을 보여 주는 한 문장을 연속된 원문 그대로 발췌하라. 전체 문단 합계 40% 미만, 최대 250자. 상품 소개는 수치와 새 학술 주장을 추가하지 말고 다루는 개념과 비교 대상을 120자 이내로 구체적으로 서술. 과장 광고 금지. {"preview":"원문 발췌","description":"소개"}',
-  'X 독립 편집. 지정 유형에 맞춰 사람이 미처 표현하지 못한 모순을 구체적 일상어로 관찰한다. 소재가 없으면 무료함, 관계·친밀감, 무기력, 외로움, 흥미 감소, 반복 생각, 욕구, 행동과 의욕의 간극에서 한 장면을 발굴한다. 공감형은 과학적 주장 없이 장면으로 끝낸다. 질문형은 경험에서 시작해 열린 물음표로 마친다. 전문지식형은 제공한 기사에서만 추출하고 한계를 보존한다. 기존 원고와 소재·구조·관점 중복을 검토한다. 관심 소재는 관찰의 구체성만 참고한다. 반응 수를 높이려고 고통이나 부정적 감정의 강도를 키우지 않는다. 실제 이용자 글을 흉내내지 말고 운영자의 체험을 꾸미지 않는다. 훈계, 상투적 위로, 긍정 강요, 낚시, 이모지, 해시태그 금지. 자기비하, 자기연민, 관계 의존, 영구적 절망, 진단, 고립 미화, 위기 소비, 구매 유도 금지. 세 가지 서로 다른 후보를 가독성과 안전성 검토 후 110자 안팎으로 편집한다. URL은 쓰지 말고 제공된 기사 또는 related의 제목과 실제로 관련될 때만 연결 제안. related의 기사를 선택하면 source에 UUID를 넣는다. 제목만 보고 연구 주장을 만들지 않는다. 학술·통계·의학 주장은 claim=true. reason에 차별점과 안전 검토 근거. {"choices":[{"text":"문구","safe":true,"novel":true,"claim":false,"reason":"검토","link":"none 또는 web 또는 naver","source":"관련 기사 UUID 또는 빈 문자열"}]}',
+  'X 독립 편집. 지정 유형에 맞춰 사람이 미처 표현하지 못한 모순을 구체적 일상어로 관찰한다. 소재가 없으면 무료함, 관계·친밀감, 무기력, 외로움, 흥미 감소, 반복 생각, 욕구, 행동과 의욕의 간극에서 한 장면을 발굴한다. 공감형은 과학적 주장 없이 장면으로 끝낸다. 질문형은 경험에서 시작해 열린 물음표로 마친다. 전문지식형은 제공한 기사에서만 추출하고 한계를 보존한다. 기존 원고와 소재·구조·관점 중복을 검토한다. 관심 소재는 관찰의 구체성만 참고한다. 반응 수를 높이려고 고통이나 부정적 감정의 강도를 키우지 않는다. 실제 이용자 글을 흉내내지 말고 운영자의 체험을 꾸미지 않는다. 훈계, 상투적 위로, 긍정 강요, 낚시, 이모지, 해시태그 금지. 자기비하, 자기연민, 관계 의존, 영구적 절망, 진단, 고립 미화, 위기 소비, 구매 유도 금지. 세 가지 서로 다른 후보를 가독성과 안전성 검토 후 공감형은 35~85자, 나머지는 110자 안팎으로 편집한다. URL은 쓰지 말고 제공된 기사 또는 related의 제목과 실제로 관련될 때만 연결 제안. related의 기사를 선택하면 source에 UUID를 넣는다. 제목만 보고 연구 주장을 만들지 않는다. 학술·통계·의학 주장은 claim=true. reason에 차별점과 안전 검토 근거. {"choices":[{"text":"문구","safe":true,"novel":true,"claim":false,"reason":"검토","link":"none 또는 web 또는 naver","source":"관련 기사 UUID 또는 빈 문자열"}]}',
 ];
 prompts.push(
   prompts[8] +
@@ -142,6 +144,7 @@ async function generate(
   stage: number,
   input: string,
   anchors?: { sentences: string[]; passages: string[]; sources?: string[] },
+  extraInstructions = "",
 ) {
   check(cfg.enabled, "자동화가 꺼져 있습니다.");
   check(process.env.OPENAI_API_KEY, "OPENAI_API_KEY가 없습니다.");
@@ -152,7 +155,7 @@ async function generate(
       rate.every((n: unknown) => typeof n === "number" && n > 0),
     "MODEL_RATES 모델별 단가가 필요합니다.",
   );
-  const instructions = policy + prompts[stage];
+  const instructions = policy + prompts[stage] + extraInstructions;
   const price = (i: number, o: number) => (i * rate[0] + o * rate[1]) / 1000000;
   await reserve(
     run,
@@ -422,6 +425,7 @@ async function execute(
       !source && c.kind === "질문형"
         ? await sql`select p.id,p.data->>'title' title,n.external_url is not null naver from published p join articles a using(id) left join confirmed_naver n on n.article_id=p.id where not p.paid and p.published_at<=now() and ${xSourceEligible} order by p.published_at desc limit 40`
         : [];
+    const previous = post ? [] : await previousCandidates();
     const input = post
       ? {
           article: source!.data,
@@ -441,13 +445,18 @@ async function execute(
           article: source?.data,
           naver: !!source?.external_url,
           related,
-          previous: await recentX(),
+          previous: [...await recentX(), ...previous.slice(0, 18)],
+          ...(c.kind === "공감형" ? await empathyBrief(c.subject) : {}),
+          ...(c.retries?.[13] ? { 재작성: "직전 결과는 폐기했다. 세 후보를 모두 서로 다른 소재와 문장 구조로 새로 쓴다." } : {}),
           관심소재:
             await sql`select distinct subject from (select subject from x_posts where state='발행' and kind=${c.kind || ""} and subject<>'' and (metrics->>'views')::numeric>0 and (metrics->>'likes')::numeric>0 order by (metrics->>'likes')::numeric/nullif((metrics->>'views')::numeric,0) desc limit 5) ranked`,
         };
-    await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] })}::text::jsonb where id=${run}`;
-    const raw = await generate(run, cfg, stage, json(input));
-    if (!post) return { out: await candidates(raw, source, c.kind, related) };
+    const style = !post && c.kind === "공감형"
+      ? " 한국어 X 편집 원칙. " + empathyStyle + " 장면 배열의 각 항목을 한 후보씩 사용하라. 재시도 시 세 후보 모두 새로운 대화와 행동으로 다시 쓴다."
+      : "";
+    await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] + style })}::text::jsonb where id=${run}`;
+    const raw = await generate(run, cfg, stage, json(input), undefined, style);
+    if (!post) return { out: await candidates(raw, source, c.kind, related, previous) };
     const result = verify(raw, docs, {
       title: "",
       category: "X",
@@ -683,7 +692,9 @@ async function execute(
           (raw.ids === null ||
             (Array.isArray(raw.ids) && new Set(raw.ids).size < 2))
         ) {
-          if (c.rejectedQuestion) return "근거 부족";
+          if (c.rejectedQuestion && !c.attempts) return "근거 부족";
+          c.attempts?.push({ question: text.parse(raw.question), reason: "두 자료가 함께 답하는 질문 필요" });
+          if (c.attempts && c.attempts.length >= 5) return "근거 부족";
           c.rejectedQuestion = text.parse(raw.question);
           return "주제 재선정";
         }
@@ -751,8 +762,9 @@ async function execute(
           );
         if (stage === 6) {
           if (json(articleNumbers(data)) !== json(articleNumbers(article))) {
-            check(!c.numberRetry, "가독성 재편집에서도 수치가 달라 원본을 보존하고 중단했습니다.");
+            check(!c.numberRetry && (c.retries?.[6] ?? 0) < 2, "가독성 재편집에서도 수치가 달라 원본을 보존하고 중단했습니다.");
             c.numberRetry = true;
+            c.retries = { ...c.retries, 6: (c.retries?.[6] ?? 0) + 1 };
             return "수치 불일치 · 원본 재편집";
           }
           check(
@@ -838,7 +850,17 @@ async function execute(
         for (const claim of result.claims)
           await t`insert into article_claims values(${a.id},${a.version},${json(claim)}::text::jsonb)`;
         await t`update articles set status=${result.pass ? "검토 대기" : "수정 요청"} where id=${a.id}`;
-        if (!result.pass) return "검증 실패";
+        if (!result.pass) {
+          if (c.attempts && !c.factRepair && !result.sensitive && !result.help &&
+              !(await t`select 1 from editorial_approvals where article_id=${a.id}
+                union all select 1 from published where id=${a.id}`).length) {
+            c.feedback = "원문을 대조해 지적된 문장을 바로잡고 근거 없는 추론은 삭제한다. " +
+              json({ reason: result.reason, issues: result.issues }).slice(0, 2000);
+            c.factRepair = true;
+            return "검증 지적 반영";
+          }
+          return "검증 실패";
+        }
       } else {
         await storePosts(
           t,
@@ -870,37 +892,78 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
   const [job] =
     await sql`update pipeline_jobs set status='실행 중',updated=now() where id=(select id from pipeline_jobs where status='대기' and (${only ?? null}::uuid is null or id=${only ?? null}::uuid) order by created limit 1 for update skip locked) returning *`;
   if (!job) return false;
-  const c = job.context as Context;
+  const c = structuredClone(job.context) as Context;
   const [run] =
     await sql`insert into agent_runs(job_id,stage,input,status) values(${job.id},${job.stage},${json({ context: c, settings: cfg })}::text::jsonb,'실행 중') returning id`;
   try {
+    const retry = c.retries?.[job.stage] ?? 0;
+    if (retry && job.error) {
+      const delay = /429|rate limit|connection|fetch failed/i.test(job.error)
+        ? (retry === 1 ? 15000 : 60000)
+        : (retry === 1 ? 1000 : 4000);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
     const result = await execute(job.stage, c, run.id, cfg, job.until_stage);
     await sql.begin(async (t) => {
+      const [active] = await t`select id from pipeline_jobs where id=${job.id} and status='실행 중' for update`;
+      check(active, "이미 종료된 작업입니다.");
       const stop = await result.apply?.(t);
       const rediscover = retryTopic(job.stage, job.until_stage, stop, c);
       const redirect = rediscover ? 2
         : stop === "품질 편집 요청" ? 15
         : stop === "재평가 요청" ? 3
-        : stop === "수치 불일치 · 원본 재편집" ? 6
+        : stop === "수치 불일치 · 원본 재편집" || stop === "검증 지적 반영" ? 6
         : stop === "주제 재선정" ? 2
         : null;
       const next = !stop && job.stage < job.until_stage;
       await t`update agent_runs set status=${stop || "완료"},output=${json(result.out)}::text::jsonb where id=${run.id}`;
-      await t`update pipeline_jobs set context=${json(c)}::text::jsonb,stage=${redirect ?? job.stage + Number(next)},status=${redirect || next ? "대기" : stop || "완료"},updated=now() where id=${job.id}`;
+      await t`update pipeline_jobs set error=null,context=${json(c)}::text::jsonb,stage=${redirect ?? job.stage + Number(next)},status=${redirect || next ? "대기" : stop || "완료"},updated=now() where id=${job.id}`;
       if (!next && c.draftAfterCollection && job.until_stage === 1)
         await enqueue(2, 8, { library: true }, t);
     });
   } catch (e) {
-    const error = failure(e);
-    await sql`update agent_runs set status='실패',error=${error} where id=${run.id}`;
-    await sql.begin(async (t) => {
-      await t`update pipeline_jobs set status='실패',error=${error},updated=now() where id=${job.id}`;
-      if (c.draftAfterCollection && job.until_stage === 1)
-        await enqueue(2, 8, { library: true }, t);
-    });
-    onFailure?.(job.stage);
+    const terminal = await sql.begin(t => recover(t, job.id, e));
+    if (terminal) onFailure?.(job.stage);
   }
   return true;
+}
+
+function retryable(stage: number, e: unknown) {
+  if (!(stage <= 8 || stage === 13 || stage === 15)) return false;
+  if (e instanceof z.ZodError || e instanceof OpenAI.APIConnectionError || (e instanceof Error && e.name === "TimeoutError")) return true;
+  if (e instanceof OpenAI.APIError)
+    return e.code !== "insufficient_quota" && !!e.status &&
+      ([408, 409, 429].includes(e.status) || e.status >= 500);
+  if (/비용 한도|단가|한도 도달|자동화가 꺼져|API_KEY|insufficient_quota/.test(failure(e))) return false;
+  return /워커 중단|AI JSON|AI 응답 미완료|후보가 없습니다|공감형 후보 부족|분류 또는 참고문헌 오류|복수 자료가 필요|편집 중 참고문헌 누락|출처에 없는 식별자|시각 자료 수치|수치가 달라|fetch failed|timeout|ECONNRESET|응답 시간 초과|\b(429|5\d\d)\b/i.test(failure(e));
+}
+
+// Read the last committed context, never the partially mutated in-memory draft.
+async function recover(t: Tx, id: string, e: unknown) {
+  const [job] = await t`select * from pipeline_jobs where id=${id} and status='실행 중' for update`;
+  if (!job) return false;
+  const c = job.context as Context;
+  const retries = c.retries ?? {};
+  const n = retries[job.stage] ?? 0;
+  const again = retryable(job.stage, e) && n < 2 &&
+    Object.values(retries).reduce((sum, x) => sum + x, 0) < 6;
+  if (again) c.retries = { ...retries, [job.stage]: n + 1 };
+  const error = failure(e);
+  await t`update agent_runs set status=${again ? "재시도" : "실패"},error=${error}
+    where job_id=${id} and status='실행 중'`;
+  await t`update pipeline_jobs set status=${again ? "대기" : "실패"},
+    error=${again ? "자동 재시도 " + (n+1) + "/2 · " + error : error},
+    context=${json(c)}::text::jsonb,updated=now() where id=${id}`;
+  if (!again && c.draftAfterCollection && job.until_stage === 1)
+    await enqueue(2, 8, { library: true }, t);
+  return !again;
+}
+
+// Only call under the exclusive editorial worker lock. Never touch publication jobs.
+export async function recoverInterrupted(candidatesOnly = false) {
+  const rows = await sql`select id from pipeline_jobs where status='실행 중' and (not ${candidatesOnly} or stage=13)`;
+  for (const row of rows)
+    await sql.begin(t => recover(t, row.id, Error("워커 중단")));
 }
 export function failure(e: unknown) {
   return (e instanceof Error ? e.message : "작업 실패")
