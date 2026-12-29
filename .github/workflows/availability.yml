@@ -1,0 +1,31 @@
+name: Production availability
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check static asset, magazine and signed-out editorial login
+        shell: bash
+        run: |
+          failed=0
+          for path in /print-0.webp / /admin; do
+            file=$(mktemp)
+            if ! curl --silent --show-error --connect-timeout 8 --max-time 18 \
+              -o "$file" -w "$path HTTP=%{http_code} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} bytes=%{size_download}\\n" \
+              "https://yuutsu.vercel.app$path" > "$file.log"; then
+              failed=1
+            fi
+            cat "$file.log"
+            if ! grep -q 'HTTP=200 ' "$file.log"; then
+              failed=1
+            elif [[ "$path" == /admin ]] && ! grep -q '편집국 로그인' "$file"; then
+              echo 'Editorial login missing'
+              failed=1
+            elif [[ "$path" == / ]] && ! grep -q '우울 톺아보기' "$file"; then
+              echo 'Magazine title missing'
+              failed=1
+            fi
+          done
+          exit "$failed"
