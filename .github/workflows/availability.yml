@@ -10,7 +10,9 @@ jobs:
         shell: bash
         run: |
           failed=0
-          for path in /print-0.webp / /admin; do
+          # Exercise both routes without publishing a private article ID in logs.
+          sample=00000000-0000-4000-8000-000000000001
+          for path in /print-0.webp / /admin "/admin/edit/$sample" "/admin?review=$sample"; do
             file=$(mktemp)
             if ! curl --silent --show-error --connect-timeout 8 --max-time 18 \
               -o "$file" -w "$path HTTP=%{http_code} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} bytes=%{size_download}\\n" \
@@ -20,7 +22,7 @@ jobs:
             cat "$file.log"
             if ! grep -q 'HTTP=200 ' "$file.log"; then
               failed=1
-            elif [[ "$path" == /admin ]] && ! grep -q '편집국 로그인' "$file"; then
+            elif [[ "$path" == /admin* ]] && ! grep -q '편집국 로그인' "$file"; then
               echo 'Editorial login missing'
               failed=1
             elif [[ "$path" == / ]] && ! grep -q '우울 톺아보기' "$file"; then

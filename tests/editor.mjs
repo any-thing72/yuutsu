@@ -33,10 +33,23 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => console.error(e.message));
+  await page.setViewportSize({width:390,height:844});
+  const historyUrl = base+"/api/editor-detail?kind=history&id="+a.id;
+  assert.equal((await page.request.get(historyUrl)).status(),401);
+  await page.goto(base+"/admin?review="+a.id);
+  await page.getByRole("heading",{name:"편집국 로그인"}).waitFor();
   await page.goto(url);
   assert.equal(await page.locator("aside").count(), 0);
   await page.fill("[name=password]", process.env.LOCAL_PASSWORD);
   await page.click("button");
+  await page.getByText("웹 승인", { exact: true }).waitFor();
+  assert.equal(page.url(),url);
+  await page.goto(base+"/admin?review="+a.id);
+  await page.getByText("웹 승인", { exact: true }).waitFor();
+  await page.getByText("수정 및 승인 이력",{exact:true}).click();
+  await page.getByText("원고 버전 보기",{exact:true}).click();
+  await page.locator("summary").filter({hasText:new RegExp("^버전 "+a.version+"$")}).first().waitFor();
+  await page.goto(base+"/admin");
   await page.getByRole("heading", { name: "검토 대기함" }).waitFor();
   await page.locator(".row").filter({ hasText: "Revised" }).first().click();
   await page.getByText("웹 승인", { exact: true }).waitFor();
@@ -328,9 +341,12 @@ try {
   await page.getByText("X 발행 승인", { exact: true }).waitFor();
   await page.goto(base + "/admin/x?view=candidates");
   await page.getByText("이 후보로 편집", { exact: false }).first().waitFor();
-  await page.getByText("이 후보로 편집", { exact: false }).first().click();
+  const candidate = page.getByText("이 후보로 편집", { exact: false }).first();
+  const selectedText = await candidate.evaluate(el => el.firstChild.textContent.trim());
+  assert.ok(selectedText);
+  await candidate.click();
   await page.waitForURL(/view=write&run=/);
-  assert.match(await page.inputValue("textarea[name=body]"), /계획/);
+  assert.equal(await page.inputValue("textarea[name=body]"), selectedText);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 960 });
     for (const view of ["list", "candidates", "stats", "settings", "history"]) {

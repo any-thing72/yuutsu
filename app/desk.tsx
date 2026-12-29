@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { z } from "zod";
 import { Pending } from "./pending";
 import { Details } from "./details";
 import { DeferredDetail } from "./deferred-detail";
@@ -113,12 +115,9 @@ async function Review({
   categories: string[];
 }) {
   const fresh = id === "new";
-  const [[a], sources, history] = await Promise.all([
-    fresh ? [] : sql`select version,id,status from articles where id=${id}`,
+  const [[a], sources] = await Promise.all([
+    fresh ? [] : sql`select a.version,a.id,a.status,v.data from articles a join article_versions v on v.article_id=a.id and v.version=a.version where a.id=${id}`,
     sql`select id,title from sources order by acquired desc`,
-    fresh
-      ? []
-      : sql`select version,data from article_versions where article_id=${id} order by version desc`,
   ]);
   if (!a && !fresh) notFound();
   const initial = {
@@ -130,7 +129,7 @@ async function Review({
   const edit = (
     <Edit
       key={id + ":" + a?.version}
-      data={history.find((h) => h.version === a?.version)?.data || initial}
+      data={a?.data || initial}
       categories={categories}
       id={a?.id || ""}
       v={a?.version || 0}
@@ -138,6 +137,17 @@ async function Review({
     />
   );
   if (fresh) return edit;
+  return (
+    <div className="split">
+      {edit}
+      <Suspense fallback={<aside role="status">근거와 검증 결과 불러오는 중…</aside>}>
+        <ReviewPanel id={id} a={{version:a.version,status:a.status}} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function ReviewPanel({ id, a }: {id: string; a: {version:number;status:string}}) {
   const v = a.version,
     back = "/admin/edit/" + id;
   const [
@@ -224,8 +234,6 @@ async function Review({
     );
   }
   return (
-    <div className="split">
-      {edit}
       <aside className="stack">
         <b>
           버전 {v}　{status}
@@ -397,15 +405,9 @@ async function Review({
               {p.created.toISOString()}
             </p>
           ))}
-          {history.map((h) => (
-            <details key={h.version}>
-              <summary>버전 {h.version}</summary>
-              <Details value={h.data} />
-            </details>
-          ))}
+          <DeferredDetail key={v} kind="history" id={id} label="원고 버전 보기" />
         </details>
       </aside>
-    </div>
   );
 }
 async function LegacyReview({ revision }: { revision: string }) {
@@ -426,7 +428,10 @@ export default async function Desk({
   path: string[];
   q: Record<string, string>;
 }) {
-  const [, tab = "", id] = path;
+  const alternate = path.length === 1 && q.review;
+  const tab = alternate ? "edit" : path[1] || "";
+  const id = alternate || path[2];
+  if (tab === "edit" && id !== "new" && !z.uuid().safeParse(id).success) notFound();
   const error = q.error && <p role="alert">{q.error}</p>;
   if (!(await identify()))
     return (
@@ -438,6 +443,7 @@ export default async function Desk({
         {error}
         <form action={act} className="stack">
           <Pending />
+          {tab === "edit" && <input type="hidden" name="back" value={"/admin/edit/" + id} />}
           {!local && (
             <label>
               이메일
@@ -462,7 +468,11 @@ export default async function Desk({
   else if (["concepts", "collections", "sales"].includes(tab))
     content = <Manage tab={tab} />;
   else if (tab === "edit")
-    content = <Review id={id} categories={cfg!.categories} />;
+    content = (
+      <Suspense key={id} fallback={<p role="status">원고 불러오는 중…</p>}>
+        <Review id={id} categories={cfg!.categories} />
+      </Suspense>
+    );
   else if (tab === "settings")
     content = (
       <SettingsForm>

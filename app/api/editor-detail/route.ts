@@ -9,6 +9,10 @@ export async function GET(req: Request) {
   if (!id || !z.uuid().safeParse(id).success)
     return new Response(null, { status: 400 });
   const kind = params.get("kind");
+  if (kind === "history") {
+    const versions = await sql`select version,data from article_versions where article_id=${id} order by version desc`;
+    return Response.json({versions}, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const [data] =
     kind === "source"
       ? await sql`select d.path,d.sections,s.metadata,s.pmcid,s.doi from sources s left join source_documents d on d.source_id=s.id where s.id=${id}`

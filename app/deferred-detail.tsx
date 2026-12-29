@@ -8,10 +8,10 @@ export function DeferredDetail({
   label,
   children,
 }: {
-  kind: "source" | "run";
+  kind: "source" | "run" | "history";
   id: string;
   label: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const [data, setData] = useState<Record<string, any>>();
   const [failed, setFailed] = useState(false);
@@ -40,7 +40,7 @@ export function DeferredDetail({
   return (
     <details
       onToggle={(event) => {
-        if (event.currentTarget.open && !data && !failed) void load();
+        if (event.target === event.currentTarget && event.currentTarget.open && !data && !failed) void load();
       }}
     >
       <summary>{label}</summary>
@@ -51,6 +51,13 @@ export function DeferredDetail({
         </button>
       ) : !data ? (
         <small role="status">불러오는 중…</small>
+      ) : kind === "history" ? (
+        data.versions.map((h: {version:number; data:unknown}) => (
+          <details key={h.version}>
+            <summary>버전 {h.version}</summary>
+            <Details value={h.data} />
+          </details>
+        ))
       ) : kind === "source" ? (
         <>
           {/^https?:\/\//i.test(url) && (
