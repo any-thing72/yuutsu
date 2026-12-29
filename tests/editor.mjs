@@ -80,7 +80,21 @@ try {
   const article = base + "/article/" + a.id;
   await reader.goto(article);
   assert.equal(await reader.locator("article").count(), 0);
-  await page.getByText("웹 승인", { exact: true }).click();
+  // Both the evidence and the web approval form must work without hydration.
+  const plain = await browser.newPage({
+    storageState: await page.context().storageState(),
+    javaScriptEnabled:false, isMobile:true, hasTouch:true, viewport:{width:390,height:844},
+  });
+  plain.setDefaultTimeout(10000);
+  await plain.goto(base+"/admin");
+  await plain.locator("summary.row").filter({hasText:"Revised"}).tap();
+  await plain.getByText("AI 팩트체크",{exact:true}).waitFor();
+  await plain.getByText("웹 승인", { exact: true }).tap();
+  await plain.getByText("발행 요청", {exact:true}).waitFor();
+  assert.equal((await sql`select status from articles where id=${a.id}`)[0].status,"승인");
+  assert.equal((await sql`select 1 from published where id=${a.id}`).length,0);
+  await plain.close();
+  await page.reload();
   await page.getByText("발행 요청", { exact: true }).click();
   await page.locator("summary.row").filter({hasText:"Revised"}).waitFor({state:"detached"});
   await page.goto(url);

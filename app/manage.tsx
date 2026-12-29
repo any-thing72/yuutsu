@@ -74,12 +74,13 @@ function picks(name: string, items: Row[], selected: string[] = []) {
     </div>
   );
 }
-export async function ReviewTools({ id, v }: { id: string; v: number }) {
-  const [[p], [review], records] = await Promise.all([
-    sql`select * from content_access_policies where article=${id}`,
-    sql`select * from expert_reviews where article=${id} and version=${v}`,
-    sql`select * from analysis_records where article=${id} order by created desc`,
-  ]);
+export function ReviewTools({ id, v, p, review, records }: {
+  id: string;
+  v: number;
+  p?: Record<string, any>;
+  review?: Record<string, any>;
+  records: Record<string, any>[];
+}) {
   const props = { back: "edit/" + id, id, v };
   return (
     <>

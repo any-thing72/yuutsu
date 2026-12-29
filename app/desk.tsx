@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { z } from "zod";
 import { Pending } from "./pending";
 import { Details } from "./details";
@@ -148,9 +147,7 @@ async function Review({
   return (
     <div className="split">
       {edit}
-      <Suspense fallback={<aside role="status">근거와 검증 결과 불러오는 중…</aside>}>
-        <ReviewPanel inline={inline} id={id} a={{version:a.version,status:a.status}} />
-      </Suspense>
+      <ReviewPanel inline={inline} id={id} a={{version:a.version,status:a.status}} />
     </div>
   );
 }
@@ -158,33 +155,23 @@ async function Review({
 async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {version:number;status:string}}) {
   const v = a.version,
     back = inline ? "/admin" : "/admin/edit/" + id;
-  const [
-    [oldPackage],
-    refs,
-    facts,
-    checks,
-    [read],
-    approvals,
-    [x],
-    linkedPosts,
-    [access],
-    [job],
-  ] = await Promise.all([
-    sql`select version from naver_packages p where article=${id} and not exists(select 1 from exportable_naver e where e.article_id=p.article and e.revision=p.revision and e.version=p.version)`,
-    sql`select s.id,s.title,s.doi,d.access,d.rights from sources s join article_citations c on s.id=c.source_id left join source_documents d on d.source_id=s.id where article_id=${id} order by position`,
-    sql`select result from fact_checks where article_id=${id} and version=${v} order by created desc limit 1`,
-    sql`select c.claim->>'sentence' sentence, c.claim->>'quote' quote, c.claim->>'location' location,s.pmcid from article_claims c join article_citations r on r.article_id=c.article_id and r.source_id::text=c.claim->>'id' join sources s on s.id=r.source_id where c.article_id=${id} and c.version=${v} and c.claim->>'source'='editorial-crosscheck' order by r.position,location`,
-    sql`select * from readability_reviews where article_id=${id} order by created desc limit 1`,
-    sql`select version,channel,revoked,created,snapshot->>'reviewMode' as mode from editorial_approvals where article_id=${id} order by created desc`,
-    sql`select * from channel_posts where article_id=${id} and channel='x'`,
-    a.status === "발행"
-      ? sql`select id,state from x_posts where source=${id} and version=${v} and state not in ('반려','재검토') order by updated desc`
-      : [],
-    sql`select paid from content_access_policies where article=${id}`,
-    a.status === "검증 중"
-      ? sql`select status from pipeline_jobs where context->>'article'=${id} and context->>'version'=${String(v)} and stage=8 order by created desc limit 1`
-      : [],
-  ]);
+  // One database round trip for the review panel. Render with the draft in
+  // the initial HTML so approval never depends on a streamed React boundary.
+  const [panel] = await sql<Record<string, Record<string, any>[]>[]>`select
+    coalesce((select jsonb_agg(r) from (select version from naver_packages p where article=${id} and not exists(select 1 from exportable_naver e where e.article_id=p.article and e.revision=p.revision and e.version=p.version)) r), '[]') as packages,
+    coalesce((select jsonb_agg(r) from (select s.id,s.title,s.doi,d.access,d.rights from sources s join article_citations c on s.id=c.source_id left join source_documents d on d.source_id=s.id where article_id=${id} order by position) r), '[]') as refs,
+    coalesce((select jsonb_agg(r) from (select result from fact_checks where article_id=${id} and version=${v} order by created desc limit 1) r), '[]') as facts,
+    coalesce((select jsonb_agg(r) from (select c.claim->>'sentence' sentence, c.claim->>'quote' quote, c.claim->>'location' location,s.pmcid from article_claims c join article_citations r on r.article_id=c.article_id and r.source_id::text=c.claim->>'id' join sources s on s.id=r.source_id where c.article_id=${id} and c.version=${v} and c.claim->>'source'='editorial-crosscheck' order by r.position,location) r), '[]') as checks,
+    coalesce((select jsonb_agg(r) from (select * from readability_reviews where article_id=${id} order by created desc limit 1) r), '[]') as reviews,
+    coalesce((select jsonb_agg(r) from (select version,channel,revoked,created,snapshot->>'reviewMode' as mode from editorial_approvals where article_id=${id} order by created desc) r), '[]') as approvals,
+    coalesce((select jsonb_agg(r) from (select * from channel_posts where article_id=${id} and channel='x') r), '[]') as posts,
+    coalesce((select jsonb_agg(r) from (select id,state from x_posts where source=${id} and version=${v} and state not in ('반려','재검토') and ${a.status}='발행' order by updated desc) r), '[]') as linked,
+    coalesce((select jsonb_agg(r) from (select * from content_access_policies where article=${id}) r), '[]') as policies,
+    coalesce((select jsonb_agg(r) from (select status from pipeline_jobs where ${a.status}='검증 중' and context->>'article'=${id} and context->>'version'=${String(v)} and stage=8 order by created desc limit 1) r), '[]') as jobs,
+    coalesce((select jsonb_agg(r) from (select * from expert_reviews where article=${id} and version=${v}) r), '[]') as experts,
+    coalesce((select jsonb_agg(r) from (select * from analysis_records where article=${id} order by created desc) r), '[]') as analyses`;
+  const {packages:[oldPackage],refs,facts,checks,reviews:[read],approvals,
+    posts:[x],linked:linkedPosts,policies:[access],jobs:[job],experts:[review],analyses:records} = panel;
   const pending = job?.status === "대기" || job?.status === "실행 중";
   const status = reviewStatus(a.status, job?.status);
   const ready =
@@ -199,23 +186,20 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
   const canSkip = !ready && (await manualEligible(sql, id, v, a.status));
   function controls(channel: "web" | "x") {
     const approved = approvals.some((r) => r.channel === channel && !r.revoked);
+    if (!approved && channel === "web")
+      return (
+        <form action={act} className="bar">
+          <Pending />
+          <Fields {...{ id, v, back, channel }} />
+          <button className="primary" name="op" value={canSkip ? "manualApprove" : "approve"}>
+            {canSkip ? "AI 재검증 없이 웹 승인" : "웹 승인"}
+          </button>
+        </form>
+      );
     if (!approved)
       return (
-        <ApprovalForm
-          id={id}
-          version={v}
-          channel={channel}
-          manual={canSkip && channel === "web"}
-        >
-          {canSkip && channel === "web" ? (
-            <button name="op" value="manualApprove">
-              AI 재검증 없이 웹 승인
-            </button>
-          ) : (
-            <button name="op" value="approve">
-              {channel === "x" ? "X" : "웹"} 승인
-            </button>
-          )}
+        <ApprovalForm id={id} version={v} channel="x">
+          <button name="op" value="approve">X 승인</button>
         </ApprovalForm>
       );
     return (
@@ -258,7 +242,7 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
             {controls("web")}
           </>
         )}
-        <ReviewTools id={id} v={v} />
+        <ReviewTools id={id} v={v} p={access} review={review} records={records} />
         <h2>근거 자료</h2>
         {refs.map((r) => (
           <Source key={r.id} s={r} />
@@ -410,7 +394,7 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
             <p key={i}>
               {p.channel} 버전 {p.version} {p.revoked ? "취소" : "승인"}{" "}
               {p.mode === "manual" && "운영자 직접 검토 "}
-              {p.created.toISOString()}
+              {new Date(p.created).toISOString()}
             </p>
           ))}
           <DeferredDetail key={v} kind="history" id={id} label="원고 버전 보기" />
@@ -477,9 +461,7 @@ export default async function Desk({
     content = <Manage tab={tab} />;
   else if (tab === "edit")
     content = (
-      <Suspense key={id} fallback={<p role="status">원고 불러오는 중…</p>}>
-        <Review id={id} categories={cfg!.categories} />
-      </Suspense>
+      <Review id={id} categories={cfg!.categories} />
     );
   else if (tab === "settings")
     content = (
@@ -660,14 +642,12 @@ export default async function Desk({
         )}
         {!rows.length && <p>표시할 기사가 없습니다.</p>}
         {rows.map((r) => current === r ? (
-          <details className="inbox-review" key={r.id}>
+          <details className="inbox-review" key={r.id} open={r.status === "승인"}>
             <summary className="row">
               <strong>{r.title}</strong>
               <span>{r.status} · 여기서 원고 열기</span>
             </summary>
-            <Suspense fallback={<p role="status">원고 불러오는 중…</p>}>
-              <InboxReview id={r.id} />
-            </Suspense>
+            <InboxReview id={r.id} />
           </details>
         ) : (
           <Link
