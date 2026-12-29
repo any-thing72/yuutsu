@@ -13,12 +13,14 @@ type Draft = {
   refs: { id: string; location: string }[];
 };
 export function Edit({
+  inline = false,
   data,
   id,
   v,
   categories,
   sources,
 }: {
+  inline?: boolean;
   data: Draft;
   id: string;
   v: number;
@@ -44,7 +46,7 @@ export function Edit({
       <input type="hidden" name="draft" value={JSON.stringify(d)} />
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="version" value={v} />
-      <input type="hidden" name="back" value={"/admin/edit/" + (id || "new")} />
+      <input type="hidden" name="back" value={inline ? "/admin" : "/admin/edit/" + (id || "new")} />
       <label>
         제목
         <input

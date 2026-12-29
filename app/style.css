@@ -697,3 +697,9 @@ article a.row:hover {
   .article-figure th, .article-figure td { padding: .8em .45em; }
   .article-figure .compare th:first-child { width: 28%; }
 }
+
+.desk details.inbox-review { padding: 0; }
+.inbox-review > summary.row { cursor: pointer; border: 0; }
+.inbox-review > summary.row span { color: var(--green, #315b48); }
+.inbox-review[open] > summary.row span { display: none; }
+.inbox-review > .split { padding-bottom: 24px; }

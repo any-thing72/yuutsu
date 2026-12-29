@@ -28,7 +28,7 @@ try {
   }
   const [a] = await sql`select * from articles where title='Revised' limit 1`;
   const url = base + "/admin/edit/" + a.id;
-  await sql`update articles set status='검토 대기' where id=${a.id}`;
+  await sql`update articles set status='검토 대기',updated=now() where id=${a.id}`;
   await sql`insert into fact_checks(article_id,version,result) values(${a.id},${a.version},'{"pass":true,"reason":"UI fixture"}')`;
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
@@ -51,7 +51,12 @@ try {
   await page.locator("summary").filter({hasText:new RegExp("^버전 "+a.version+"$")}).first().waitFor();
   await page.goto(base+"/admin");
   await page.getByRole("heading", { name: "검토 대기함" }).waitFor();
-  await page.locator(".row").filter({ hasText: "Revised" }).first().click();
+  await page.waitForLoadState("networkidle");
+  await page.context().setOffline(true);
+  await page.locator("summary.row").filter({ hasText: "Revised" }).click();
+  await page.getByText("웹 승인", { exact: true }).waitFor();
+  assert.equal(page.url(),base+"/admin");
+  await page.context().setOffline(false);
   await page.getByText("웹 승인", { exact: true }).waitFor();
   const titleField = page.getByLabel("제목", { exact: true });
   const originalTitle = await titleField.inputValue();
@@ -77,6 +82,8 @@ try {
   assert.equal(await reader.locator("article").count(), 0);
   await page.getByText("웹 승인", { exact: true }).click();
   await page.getByText("발행 요청", { exact: true }).click();
+  await page.locator("summary.row").filter({hasText:"Revised"}).waitFor({state:"detached"});
+  await page.goto(url);
   await page.getByText("웹 발행·승인 취소").waitFor();
   await page
     .getByText(/버전 .*발행$/)

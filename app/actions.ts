@@ -145,7 +145,7 @@ export async function act(f: FormData) {
             undefined,
             manual ? "수동 검토" : "검증 중",
           );
-          dest = "/admin/edit/" + result.article;
+          dest = id && field("back") === "/admin" ? "/admin" : "/admin/edit/" + result.article;
           if (!manual) await enqueue(8, 8, result, t);
         });
       } else

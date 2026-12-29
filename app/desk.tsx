@@ -107,12 +107,19 @@ function reviewStatus(status: string, job?: string) {
     : status;
 }
 
+async function InboxReview({id}: {id:string}) {
+  const {categories} = await settings();
+  return <Review id={id} categories={categories} inline />;
+}
+
 async function Review({
+  inline = false,
   id,
   categories,
 }: {
   id: string;
   categories: string[];
+  inline?: boolean;
 }) {
   const fresh = id === "new";
   const [[a], sources] = await Promise.all([
@@ -128,6 +135,7 @@ async function Review({
   };
   const edit = (
     <Edit
+      inline={inline}
       key={id + ":" + a?.version}
       data={a?.data || initial}
       categories={categories}
@@ -141,15 +149,15 @@ async function Review({
     <div className="split">
       {edit}
       <Suspense fallback={<aside role="status">근거와 검증 결과 불러오는 중…</aside>}>
-        <ReviewPanel id={id} a={{version:a.version,status:a.status}} />
+        <ReviewPanel inline={inline} id={id} a={{version:a.version,status:a.status}} />
       </Suspense>
     </div>
   );
 }
 
-async function ReviewPanel({ id, a }: {id: string; a: {version:number;status:string}}) {
+async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {version:number;status:string}}) {
   const v = a.version,
-    back = "/admin/edit/" + id;
+    back = inline ? "/admin" : "/admin/edit/" + id;
   const [
     [oldPackage],
     refs,
@@ -630,6 +638,8 @@ export default async function Desk({
   } else if (["", "published", "channels"].includes(tab)) {
     const rows =
       await sql`select a.*,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by updated desc limit ${n}`;
+    // Bound the inbox payload to one ready manuscript, even on long lists.
+    const current = !tab && rows.find(r => ["검토 대기", "승인", "수동 검토", "수정 요청"].includes(r.status));
     more = rows.length === n;
     content = (
       <>
@@ -649,7 +659,17 @@ export default async function Desk({
           />
         )}
         {!rows.length && <p>표시할 기사가 없습니다.</p>}
-        {rows.map((r) => (
+        {rows.map((r) => current === r ? (
+          <details className="inbox-review" key={r.id}>
+            <summary className="row">
+              <strong>{r.title}</strong>
+              <span>{r.status} · 여기서 원고 열기</span>
+            </summary>
+            <Suspense fallback={<p role="status">원고 불러오는 중…</p>}>
+              <InboxReview id={r.id} />
+            </Suspense>
+          </details>
+        ) : (
           <Link
             prefetch={false}
             className="row"
