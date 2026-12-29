@@ -76,7 +76,7 @@ const prompts = [
 ];
 prompts.push(
   prompts[8] +
-    " X 게시물 전체를 검증하라. 기사에 없거나 근거보다 강한 주장, 부정적 자기평가 확정, 절망이나 고립 미화, 질병 단정, 치료 지시, 선정적 표현, 중요한 한계 누락은 pass=false.",
+    " 검증 대상은 post 본문이다. article은 배경 자료이며 claims의 sentence에는 반드시 post에 실제 있는 문구만 적는다. 질문형은 질문이 전제하는 사실을 원문과 대조하고, 가정과 확정적인 주장을 구별한다. X 게시물 전체를 검증하라. 기사에 없거나 근거보다 강한 주장, 부정적 자기평가 확정, 절망이나 고립 미화, 질병 단정, 치료 지시, 선정적 표현, 중요한 한계 누락은 pass=false.",
 );
 prompts[15] = "주제 품질 편집자. 원고의 점수를 예측하거나 점수를 높이려 주장 강도를 바꾸지 않는다. diagnosis에 가장 약한 평가 항목과 독자가 놓치는 구체적 차이를 적는다. 핵심 연구가 무엇을 어떻게 측정했는지 확인하고 같은 자료로 답할 수 있는 더 정확한 질문 하나를 찾는다. 별개 연구에서 관찰한 변수끼리의 관계를 새로 추론하지 않는다. revision에는 자연스러운 한국어 질문, 독자가 알게 될 구체적인 차이, 일상 장면으로 시작하는 첫 문장(opening), 질문에 답하는 결말(takeaway), 해석의 한계(limitation)를 쓴다. 한 편의 논문으로도 충분하다. 질문에 직접 답하는 자료만 골라 evidence의 passage에 실제 발췌 번호(P1 등), supports에 해당 구절이 뒷받침하는 내용만 적는다. 제목만 바뀌거나 억지 연결이 필요하면 revision은 null.";
 prompts[8] =
@@ -1057,7 +1057,7 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
 }
 
 function retryable(stage: number, e: unknown) {
-  if (!(stage <= 8 || stage === 13 || stage === 15)) return false;
+  if (!(stage <= 8 || stage === 13 || stage === 14 || stage === 15)) return false;
   if (e instanceof z.ZodError || e instanceof OpenAI.APIConnectionError || (e instanceof Error && e.name === "TimeoutError")) return true;
   if (e instanceof OpenAI.APIError)
     return e.code !== "insufficient_quota" && !!e.status &&

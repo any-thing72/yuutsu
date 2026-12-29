@@ -10,12 +10,13 @@ try {
       "draft",
       "verify",
       "revision",
+      "x-check",
       "candidates",
       "resume",
     ].includes(mode)
   )
     throw Error(
-      "Specify library, draft, verify, revision, candidates or resume",
+      "Specify library, draft, verify, revision, x-check, candidates or resume",
     );
   const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
   if (!held.ok) throw Error("워커가 실행 중입니다.");
@@ -27,12 +28,23 @@ try {
     (draft ||
       verify ||
       revision ||
+      mode === "x-check" ||
       mode === "candidates" ||
       mode === "resume") &&
     (!cfg.enabled || !process.env.OPENAI_API_KEY)
   )
     throw Error("자동화와 API 키 확인 필요");
-  if (mode === "candidates") {
+  if (mode === "x-check") {
+    const [job] = await sql`select j.id from pipeline_jobs j join x_posts p
+      on j.context->>'post'=p.id::text and j.context->>'revision'=p.revision::text
+      where j.id=${process.env.ARTICLE_ID || ""}::uuid and j.stage=14 and j.until_stage=14
+      and j.status='대기' and p.needs_check and p.evidence is null and p.state='검토 대기'`;
+    if (!job) throw Error("현재 버전의 대기 중인 X 검증 작업이 없습니다.");
+    while (await step(undefined,job.id)) {}
+    const [result] = await sql`select status from pipeline_jobs where id=${job.id}`;
+    console.log("X fact check",result.status);
+    if (result.status !== "완료") process.exitCode = 1;
+  } else if (mode === "candidates") {
     await recoverInterrupted(true);
     // Only process existing candidate requests. Never run publication dispatch.
     const rows =
