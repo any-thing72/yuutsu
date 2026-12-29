@@ -1,4 +1,5 @@
 "use server";
+import { after } from "next/server";
 import { identify } from "../lib/auth";
 import { editX } from "../lib/x";
 import { redirect } from "next/navigation";
@@ -9,6 +10,13 @@ export async function saveX(f: FormData) {
   let dest = "/admin/x";
   try {
     const id = await editX(actor, f);
+    // If the web deployment has AI credentials, start only the queued check.
+    // Otherwise the regular worker retains the job.
+    if (id && op === "save" && process.env.OPENAI_API_KEY && process.env.MODEL_RATES)
+      after(async () => {
+        const { runPostCheck } = await import("../lib/pipeline");
+        await runPostCheck(id);
+      });
     if (id) dest += "/" + id;
     else if (op === "brief") dest += "?view=candidates";
     else if (op === "config") dest += "?view=settings&saved=1";

@@ -129,6 +129,8 @@ async function Detail({
     sql`select * from x_events where post=${p.id} order by created desc`,
   ]);
   const text = finalText(p);
+  const waiting = p.state === "검토 대기" && p.needs_check && !p.evidence;
+  const pending = waiting && ["대기", "실행 중"].includes(run?.status);
   return (
     <div className="stack">
       <p>
@@ -154,7 +156,7 @@ async function Detail({
               ? p.evidence.pass
                 ? "통과"
                 : "수정 필요"
-              : run?.status || "대기"}
+              : run?.status || "검증 작업 없음"}
           </strong>
           <p>{p.evidence?.reason || run?.error}</p>
           {p.evidence?.claims?.map((c: Row, i: number) => (
@@ -169,11 +171,21 @@ async function Detail({
               {c.sentence} · {c.reason} · {c.suggestion}
             </p>
           ))}
-          {!p.evidence && <Link href="/admin/runs">실행 기록</Link>}
+          {pending && <CandidateRefresh checking running={run.status === "실행 중"} />}
+          {waiting && !pending && <p>검증이 완료되지 않았습니다. 실행 기록에서 작업을 확인하세요.</p>}
+          {waiting && <Link href="/admin/runs">실행 기록</Link>}
+          {p.state === "검토 대기" && !p.evidence?.pass && (
+            <div className="bar">
+              <button type="button" disabled>X 발행 승인</button>
+              {pending && <a href={"/admin/x/" + p.id}>결과 새로고침</a>}
+              {p.evidence && <small>아래 원고 수정에서 문구를 고쳐 저장하면 다시 검증합니다.</small>}
+            </div>
+          )}
         </section>
       )}
       {p.state === "검토 대기" && (!p.needs_check || p.evidence?.pass) && (
-        <ApprovalForm channel="post" id={p.id} version={p.revision}>
+        <ApprovalForm channel="post" id={p.id} version={p.revision} action={changeX}>
+          <Fields p={p} />
           {check(
             "safe",
             "자기비하·절망·고립을 강화하거나 진단을 단정하지 않습니다.",
@@ -535,7 +547,7 @@ export async function XDesk({
     );
   } else {
     const rows =
-      await sql`select id,body,state,kind,posted,due,failure from x_posts where (state='발행')=${view === "history"} order by coalesce(posted,updated) desc limit ${n}`;
+      await sql`select id,body,state,kind,posted,due,failure,needs_check,evidence->>'pass' as passed,(select status from pipeline_jobs where stage=14 and context->>'post'=x_posts.id::text and context->>'revision'=x_posts.revision::text order by created desc limit 1) as verification from x_posts where (state='발행')=${view === "history"} order by coalesce(posted,updated) desc limit ${n}`;
     body = (
       <>
         {view !== "history" && <p>다음 추천 유형　{plan.next}</p>}
@@ -550,7 +562,9 @@ export async function XDesk({
           <Link key={r.id} className="row" href={"/admin/x/" + r.id}>
             {r.body}
             <span>
-              {r.kind}　{r.state}　
+              {r.kind}　{r.state === "검토 대기" && r.needs_check
+                ? r.passed === "true" ? "승인 검토 가능" : r.passed === "false" ? "수정 필요" : "팩트체크 " + (r.verification || "확인 필요")
+                : r.state}　
               {r.posted
                 ? date(r.posted)
                 : r.state === "예약"

@@ -906,9 +906,9 @@ test("X knowledge requires post-level verification, stale linked approval is rev
     issues: [],
     claims: [
       {
-        sentence: args.body,
+        sentence: "S1",
         id: doc.source_id,
-        quote: "Evidence fixture",
+        quote: "P1",
         location: "Results",
         supported: true,
       },
@@ -947,9 +947,9 @@ test("X rejects unsupported numbers even if the model passes them, and records a
     issues: [],
     claims: [
       {
-        sentence: body,
+        sentence: "S1",
         id: r.source_id,
-        quote: "Evidence fixture",
+        quote: "P1",
         location: "Results",
         supported: true,
       },
@@ -1009,10 +1009,10 @@ test("article-based X drafts with research still require a fresh check after edi
     issues: [],
     claims: [
       {
-        sentence: post,
+        sentence: "S1",
         id: src.source_id,
         location: "Results",
-        quote: "Evidence fixture",
+        quote: "P1",
         supported: true,
       },
     ],

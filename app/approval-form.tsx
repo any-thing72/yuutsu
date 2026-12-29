@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 export function ApprovalForm({
@@ -8,15 +8,15 @@ export function ApprovalForm({
   version,
   channel,
   children,
+  action,
 }: {
   id: string;
   version: number;
   channel: "post" | "x";
   children: ReactNode;
+  action: (data: FormData) => Promise<void>;
 }) {
   const router = useRouter();
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
   const busy = useRef(false);
   const [state, setState] = useState<
     "idle" | "pending" | "done" | "unknown" | "login"
@@ -56,6 +56,7 @@ export function ApprovalForm({
   }
   return (
     <form
+      action={action}
       className={channel === "post" ? "stack settings-form" : "bar"}
       onSubmit={(event) => {
         event.preventDefault();
@@ -64,7 +65,7 @@ export function ApprovalForm({
         void send(data);
       }}
     >
-      <fieldset className="stack min-w-0" disabled={!ready || state !== "idle"}>
+      <fieldset className="stack min-w-0" disabled={state !== "idle"}>
         {children}
       </fieldset>
       {message && (

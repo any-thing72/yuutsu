@@ -516,8 +516,17 @@ async function execute(
         ? await sql`select p.id,p.data->>'title' title,n.external_url is not null naver from published p join articles a using(id) left join confirmed_naver n on n.article_id=p.id where not p.paid and p.published_at<=now() and ${xSourceEligible} order by p.published_at desc limit 40`
         : [];
     const previous = post ? [] : await previousCandidates();
+    const sentences = new Map<string,string>();
+    const citations = new Map<string,{id:string;quote:string;location:string}>();
+    if (post) {
+      for (const sentence of post.body.split(/(?<=[.!?？])\s+|\n+/u)) {
+        if (sentence.trim()) sentences.set("S"+(sentences.size+1),sentence.trim());
+      }
+      check(sentences.size, "X 문구가 없습니다.");
+    }
     const input = post
       ? {
+          sentences:Object.fromEntries(sentences),
           article: source!.data,
           post: post.body,
           docs: docs.map((d) => ({
@@ -526,7 +535,15 @@ async function execute(
             doi: d.doi,
             sections: d.sections
               .slice(0, 16)
-              .map((s: RecordData) => ({ ...s, text: s.text.slice(0, 3500) })),
+              .flatMap((s:RecordData) => String(s.text).split(/(?<=[.!?])\s+|\n+/u)
+                .map(line=>line.trim()).filter(line=>line.length>=8 && line.length<=1800)
+                .slice(0,20).map(line=>({text:line,heading:s.heading || "본문"})))
+              .slice(0,Math.floor(400/docs.length))
+              .map((s:{text:string;heading:string})=>{
+                const passage="P"+(citations.size+1);
+                citations.set(passage,{id:d.id,quote:s.text,location:s.heading});
+                return {...s,passage};
+              }),
           })),
         }
       : {
@@ -541,12 +558,22 @@ async function execute(
           관심소재:
             await sql`select distinct subject from (select subject from x_posts where state='발행' and kind=${c.kind || ""} and subject<>'' and (metrics->>'views')::numeric>0 and (metrics->>'likes')::numeric>0 order by (metrics->>'likes')::numeric/nullif((metrics->>'views')::numeric,0) desc limit 5) ranked`,
         };
-    const style = !post && c.kind === "공감형"
+    const style = post
+      ? " claims에서 sentence는 게시물의 문장 번호(S), quote는 원문 근거 번호(P)만 선택한다. 모든 핵심 주장과 질문의 전제를 각각 확인한다. 질문의 가정을 연구 결과로 단정하지 마라. 근거가 없으면 NONE, supported=false. 기사 본문을 원문 근거로 쓰지 않는다."
+      : c.kind === "공감형"
       ? " 한국어 X 편집 원칙. " + empathyStyle + " 장면 배열의 각 항목을 한 후보씩 사용하라. 재시도 시 세 후보 모두 새로운 대화와 행동으로 다시 쓴다."
       : "";
     await sql`update agent_runs set input=input||${json({ input, model: cfg.model, instructions: policy + prompts[stage] + style })}::text::jsonb where id=${run}`;
-    const raw = await generate(run, cfg, stage, json(input), undefined, style);
+    const raw = await generate(run, cfg, stage, json(input), post ? {
+      sentences:[...sentences.keys()], passages:[...citations.keys()]
+    } : undefined, style);
     if (!post) return { out: await candidates(raw, source, c.kind, related, previous) };
+    for (const claim of raw.claims) {
+      const line = sentences.get(claim.sentence);
+      const evidence = citations.get(claim.quote);
+      if (line && evidence) Object.assign(claim,evidence,{sentence:line});
+      else Object.assign(claim,{sentence:line || post.body, id:docs[0].id,location:"근거 미확인",quote:"NONE",supported:false});
+    }
     const result = verify(raw, docs, {
       title: "",
       category: "X",
@@ -1013,6 +1040,29 @@ function retryTopic(stage: number, until: number, stop: unknown, c: Context) {
   delete c.rejectedQuestion;
   delete c.editParent;
   return true;
+}
+
+export async function runPostCheck(id: string) {
+  const [job] = await sql`select j.id from pipeline_jobs j join x_posts p
+    on j.context->>'post'=p.id::text and j.context->>'revision'=p.revision::text
+    where p.id=${id} and j.stage=14 and j.until_stage=14 and j.status='대기'
+    and p.needs_check and p.evidence is null and p.state='검토 대기'
+    order by j.created desc limit 1`;
+  if (!job) return;
+  const cfg = await settings();
+  if (!cfg.enabled || !JSON.parse(process.env.MODEL_RATES || "{}")[cfg.model]) return;
+  const lock = await sql.reserve();
+  try {
+    const [r] = await lock`select pg_try_advisory_lock(24992) ok`;
+    if (!r.ok) return;
+    try {
+      await step(undefined,job.id);
+    } finally {
+      await lock`select pg_advisory_unlock(24992)`;
+    }
+  } finally {
+    lock.release();
+  }
 }
 
 export async function step(onFailure?: (stage: number) => void, only?: string) {

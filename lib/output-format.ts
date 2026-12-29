@@ -140,7 +140,7 @@ export function outputFormat(
     }));
     return zodTextFormat(researchPlan.extend({selected}), "article_research");
   }
-  if (stage === 8 && anchors) {
+  if ((stage === 8 || stage === 14) && anchors) {
     const schema = forms[8].extend({
       claims: z.array(
         z.object({
@@ -150,6 +150,8 @@ export function outputFormat(
         }),
       ),
     });
+    if (stage === 14)
+      return zodTextFormat(schema.omit({focused:true,answersTitle:true}), "post_evidence");
     return zodTextFormat(schema, "article_evidence");
   }
   return forms[stage]

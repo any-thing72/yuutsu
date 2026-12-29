@@ -352,9 +352,18 @@ try {
   );
   await page.getByText("검토용 원고 저장").click();
   await page.getByText("X 발행 승인", { exact: true }).waitFor();
+  const xPlain = await browser.newPage({
+    storageState: await page.context().storageState(),
+    javaScriptEnabled:false, isMobile:true, hasTouch:true, viewport:{width:390,height:844},
+  });
+  xPlain.setDefaultTimeout(8000);
+  await xPlain.goto(page.url());
   for (const k of ["original", "safe", "verified"])
-    await page.check("input[name=" + k + "]");
-  await page.getByText("X 발행 승인", { exact: true }).click();
+    await xPlain.check("input[name=" + k + "]");
+  await xPlain.getByText("X 발행 승인", {exact:true}).tap();
+  await xPlain.locator("button[value=schedule]").waitFor();
+  await xPlain.close();
+  await page.reload();
   await page.locator("button[value=schedule]").waitFor();
   await page.locator("button[value=schedule]").click();
   await page.getByText(/발행 예정/).waitFor();

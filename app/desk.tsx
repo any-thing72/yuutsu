@@ -198,7 +198,8 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
       );
     if (!approved)
       return (
-        <ApprovalForm id={id} version={v} channel="x">
+        <ApprovalForm id={id} version={v} channel="x" action={act}>
+          <Fields {...{ id, v, back, channel }} />
           <button name="op" value="approve">X 승인</button>
         </ApprovalForm>
       );
