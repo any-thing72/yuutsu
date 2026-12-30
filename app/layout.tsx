@@ -1,3 +1,4 @@
+import { Measurement } from "./measurement";
 import { siteOrigin } from "../lib/site";
 import "@fontsource/noto-sans-kr/400.css";
 import "@fontsource/noto-sans-kr/600.css";
@@ -16,7 +17,10 @@ export const metadata = {
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body>
+        {process.env.GA4_MEASUREMENT_ID && <Measurement />}
+        {children}
+      </body>
     </html>
   );
 }

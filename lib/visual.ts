@@ -85,7 +85,7 @@ export async function renderVisual(b: Block, original?: Buffer) {
   const rows = b.text.split("\n").map((l) => l.split("|"));
   const chart = b.type === "차트",
     flow = b.type === "과정도",
-    table = ["표", "비교"].includes(b.type);
+    table = ["표", "비교"].includes(b.type) || (b.type === "연구 시각화" && b.source?.includes("그래프"));
   const peak = chart ? Math.max(...rows.map((r) => Number(r[1]))) : 0;
   if (chart && !Number.isFinite(peak)) throw Error("차트 수치를 확인하세요.");
   const source = b.source ? await label(b.source, inner, 43, "#40584b") : null;

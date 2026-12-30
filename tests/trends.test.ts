@@ -163,7 +163,11 @@ test("Google sources stay separate, agent terms join discovered groups and an au
   process.env.GA4_PROPERTY_ID = "123";
   process.env.GSC_SITE_URL = "https://example.com/";
   const original = global.fetch;
-  global.fetch = async (url) => {
+  await sql`insert into articles(id,title,category,status) values(${id},'악몽 연구','심리학','발행')`;
+  await sql`insert into published(id,data) values(${id},'{"title":"악몽 연구","blocks":[]}')`;
+  let calls = 0;
+  global.fetch = async (url, init) => {
+    calls++;
     if (String(url).includes("oauth2.googleapis"))
       return Response.json({ access_token: "test" });
     if (String(url).includes("analyticsdata"))
@@ -178,20 +182,63 @@ test("Google sources stay separate, agent terms join discovered groups and an au
           },
         ],
       });
-    if (String(url).includes("searchAnalytics"))
+    if (String(url).includes("searchAnalytics")) {
+      const { dimensions } = JSON.parse(String(init?.body));
+      const date = dayAt(koreaDay(), -3);
+      if (dimensions.length === 1)
+        return Response.json({ rows: [{ keys: [date] }] });
+      if (dimensions.includes("page"))
+        return Response.json({
+          rows: [
+            {
+              keys: [
+                date,
+                ...(dimensions.includes("query") ? ["수면 중 악몽"] : []),
+                "https://example.com/article/" + id + "?key=secret",
+              ],
+              impressions: 22,
+              clicks: 3,
+              position: 5,
+            },
+          ],
+        });
       return Response.json({
         rows: [
-          { keys: ["수면 중 악몽"], impressions: 22, clicks: 3 },
-          { keys: ["personal@example.com"], impressions: 40, clicks: 8 },
+          {
+            keys: [date, "수면 중 악몽"],
+            impressions: 22,
+            clicks: 3,
+            position: 5,
+          },
+          {
+            keys: [date, "personal@example.com"],
+            impressions: 40,
+            clicks: 8,
+            position: 1,
+          },
         ],
       });
+    }
     return new Response("fixture-secret", { status: 401 });
   };
   try {
     await importAudience();
+    assert.equal(calls, 6);
+    await importAudience();
+    assert.equal(calls, 6);
     const data = await context();
     assert.equal(data.snapshots.length, 2);
     assert.equal(data.queries.length, 1);
+    const { SearchBoard } = await import("../app/search-board");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    for (const n of [7, 30, 90] as const) {
+      const html = renderToStaticMarkup(await SearchBoard({ n }));
+      assert.match(html, /수면 중 악몽/);
+      assert.ok(html.includes("/article/" + id));
+      assert.match(html, /13.64/);
+      assert.match(html, />44</);
+      assert.doesNotMatch(html, /personal@|secret/);
+    }
     await sql`insert into topics(question,data) values('감정둔화란 무엇일까?', '{"readerTerms":["감정둔화","감정이 잘 느껴지지 않음"]}')`;
     await discoverGroups();
     assert.equal(
@@ -201,6 +248,17 @@ test("Google sources stay separate, agent terms join discovered groups and an au
       2,
     );
     await sql`update trend_settings set exploration=0`;
+    const input = await trendInput(
+      3,
+      "악몽을 꾸는 이유",
+      [],
+      crypto.randomUUID(),
+    );
+    const search = input?.searchConsole.find((g) => g.name === "악몽");
+    assert.equal(search?.impressions, 22);
+    assert.equal(search?.clicks, 3);
+    assert.equal(search?.articles, 1);
+    assert.equal(search?.gaViews, 44);
     await refreshTrends();
     assert.equal(
       (await sql`select state from trend_settings`)[0].state,
@@ -369,4 +427,60 @@ test("TOP 10 uses the same groups, separates periods and withholds incomparable 
   assert.equal(missing.naver[0].change, null);
   assert.equal(missing.naver[0].name, "주제1");
   assert.equal(interest(groups, 30, day, undefined).ga4.length, 0);
+});
+
+test("Search Console aggregates observed pairs only, without parameters or visitor identifiers", async () => {
+  const { aggregateSearch, ranked } = await import("../lib/search-console");
+  const id = crypto.randomUUID(),
+    site = "https://example.com/";
+  const row = (
+    age: number,
+    impressions: number,
+    clicks: number,
+    position: number,
+    query = "수면",
+  ) => ({
+    keys: [
+      dayAt(end, -age),
+      query,
+      site + "article/" + id + "?q=private-input#secret",
+    ],
+    impressions,
+    clicks,
+    position,
+  });
+  const rows = [
+    row(0, 10, 1, 1),
+    row(6, 30, 3, 5),
+    row(7, 10, 2, 6),
+    row(88, 10, 0, 7),
+    row(179, 10, 0, 8),
+    row(1, 4, 1, 2, "제외"),
+    row(1, 30, 4, 5, "private@example.org"),
+  ];
+  const out = aggregateSearch(
+    rows,
+    end,
+    ["query", "page"],
+    site,
+    new Set([id]),
+  );
+  assert.equal(out.length, 1);
+  const windows = out[0].windows;
+  assert.deepEqual(windows[7].current, {
+    impressions: 40,
+    clicks: 4,
+    ctr: 0.1,
+    position: 4,
+  });
+  assert.equal(windows[7].previous?.clicks, 2);
+  assert.equal(windows[30].previous, undefined);
+  assert.equal(windows[90].current?.impressions, 60);
+  assert.equal(windows[90].previous?.impressions, 10);
+  assert.equal(ranked(out, 30)[0].id, id);
+  assert.equal(
+    aggregateSearch(rows, end, ["query", "page"], site, new Set()).length,
+    0,
+  );
+  assert.doesNotMatch(JSON.stringify(out), /secret|private|example/);
 });

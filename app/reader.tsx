@@ -1,3 +1,4 @@
+import {ResearchPlot} from "./research-plot";
 import { Privacy } from "./privacy";
 import { siteOrigin } from "../lib/site";
 import { ArticleLink } from "./article-link";
@@ -148,6 +149,7 @@ export function Content({ b }: { b: Block }) {
     case "개념도":
       return (
         <div className="overflow-auto">
+          <ResearchPlot lines={lines} source={b.source} />
           <table>
             <tbody>
               {lines.map((l, i) => (
@@ -397,6 +399,7 @@ export default async function Reader({
                 <Reading id={a.id} resume={q.resume ? record?.pos || 0 : 0} />
               )}
               <Count id={a.id} />
+              {!a.paid && !demo && <span hidden data-public-article={a.id} />}
               <h1>{a.title}</h1>
               {a.locked && <small>미리보기 · 전체 {a.minutes}분 읽기</small>}
               {a.cover && (

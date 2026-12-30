@@ -1,3 +1,6 @@
+import {items,auditArticle} from "../lib/statistics";
+const checks=items.map(item=>({item,verdict:"해당 없음",finding:"수치 없는 예시",passages:[]}));
+const titleClaim={sentence:"T",quote:"P1",kind:"질문",supported:true};
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { sql, json } from "../lib/db";
@@ -167,6 +170,7 @@ test("research to reviewed release and independent X approval", async () => {
     visual: {type:"비교",after:1,sources:ids,rows:[{label:"빈도",detail:"얼마나 자주"},{label:"정도",detail:"얼마나 많이"}]},
   });
   const fact = {
+    checks,
     focused: true,
     answersTitle: true,
     pass: true,
@@ -200,11 +204,12 @@ test("research to reviewed release and independent X approval", async () => {
   await assert.rejects(command(id, v, "approve", "tester"));
   await advance({
     ...fact,
-    claims: ids.map((_: string, i: number) => ({
+    claims: [titleClaim,...ids.map((_: string, i: number) => ({
+      kind:"관찰",
       sentence: "S1",
       quote: "P" + (i + 1),
       supported: true,
-    })),
+    }))],
   });
   const args = { id, version: String(v) };
   await run({ ...args, op: "naverAI" });
@@ -295,6 +300,7 @@ test("resubmission, scheduled publication and source changes", async () => {
   const source = refs[0];
   await rerun(r.id);
   await advance({
+    checks,
     focused: true,
     answersTitle: true,
     pass: true,
@@ -302,13 +308,14 @@ test("resubmission, scheduled publication and source changes", async () => {
     help: false,
     readability: "test",
     reason: "test",
-    claims: refs.map((ref, i) => ({
+    claims: [titleClaim,...refs.map((ref, i) => ({
+      kind:"관찰",
       id: ref.source_id,
       quote: "P" + (i + 1),
       sentence: "S1",
       supported: true,
       location: "Results",
-    })),
+    }))],
     issues: [],
   });
   await command(id, v, "approve", "tester");
@@ -1459,7 +1466,7 @@ test("one study can reach review, but a tangential ending returns to editing", a
   const article={title:"What did the measurement capture?",category:"심리학",blocks:[{type:"문단",text:"Answer."}],refs:[{id,location:"Methods"}]};
   const draft=await advance({...article,comparison});
   const feedback={pass:true,focused:true,answersTitle:true,issues:[],readability:"ok",reason:"ok",
-      sensitive:false,help:false,claims:[{sentence:"S1",quote:"P1",supported:true}]};
+      sensitive:false,help:false,checks,claims:[titleClaim,{sentence:"S1",quote:"P1",supported:true,kind:"관찰"}]};
   for(const valid of [false,true]){
     await advance({article,review:"focus"});
     await advance({reason:"text alone",visual:null});
@@ -1511,4 +1518,48 @@ test("an overlapping draft is discarded before save even after a perfect topic s
   const [job]=await sql`select stage,status from pipeline_jobs order by created desc limit 1`;
   assert.equal(job.stage,2);
   assert.equal(job.status,"대기");
+});
+
+test("statistical audit requires cited checks, title and signed evidence", () => {
+  const evidence = new Map([["P1",{id:"a",location:"Table 2",quote:"Indirect effect = −.25, 95% CI [−.35, −.15]"}]]);
+  const sentences={T:"차이가 있었을까?",S1:"간접효과는 -0.25였다."};
+  const report={checks:items.map(item=>({item,verdict:"확인",finding:"Table 2 대조",passages:["P1"]})),
+    claims:[titleClaim,{sentence:"S1",quote:"P1",supported:true,kind:"관찰"}]};
+  assert.deepEqual(auditArticle(report,sentences,evidence).problems,[]);
+  assert.match(auditArticle(report,{...sentences,S1:"간접효과는 0.25였다."},evidence).problems.join(),/부호/);
+  assert.match(auditArticle({...report,claims:report.claims.slice(1)},sentences,evidence).problems.join(),/T 근거/);
+  assert.match(auditArticle({...report,checks},{...sentences,S1:"척도 점수가 높을수록 건강하다."},evidence).problems.join(),/척도 방향/);
+  assert.match(auditArticle({...report,checks:report.checks.slice(1)},sentences,evidence).problems.join(),/척도 방향/);
+  assert.match(auditArticle(report,{...sentences,S1:"유의하지 않아 효과가 없다."},evidence).problems.join(),/비유의/);
+  assert.ok(auditArticle(report,sentences,new Map()).problems.length);
+});
+
+test("research plots reject invented statistics and inverted confidence limits",async()=>{
+  const {insertVisual}=await import("../lib/pipeline");
+  const id=crypto.randomUUID();
+  const article={title:"질문",category:"심리학",blocks:[{type:"문단" as const,text:"차이가 있었다."}],refs:[{id,location:"Table 1"}]};
+  const source=[{id,sections:[{text:"95% CI, −.25 (−.35 to −.15), .12"}]}];
+  const visual={type:"막대그래프",after:1,sources:[id],unit:"계수",direction:"높을수록 증가",rows:[
+    {label:"가",value:-.25,low:-.35,high:-.15},{label:"나",value:.12,low:null,high:null}]};
+  const plan={reason:"집단 비교",visual};
+  assert.match(insertVisual(article,plan,source)!.blocks[1].text,/가\|-0.25\|-0.35 ~ -0.15/);
+  visual.rows[0].low=-.15;
+  assert.equal(insertVisual(article,plan,source),null);
+  visual.rows[0].low=-.35;
+  visual.rows[1].value=1;
+  assert.equal(insertVisual(article,plan,source),null);
+});
+
+test("reverse-coded moderator translates score direction into concept direction",()=>{
+  const evidence=new Map([
+    ["P1",{id:"a",location:"Methods",quote:"Higher scores mean poorer family functioning."}],
+    ["P2",{id:"a",location:"Results",quote:"The indirect effect was larger at low scores."}]
+  ]);
+  const report={checks:items.map(item=>({item,verdict:"확인",finding:"확인",passages:["P1","P2"]})),
+   contrasts:[{sentence:"S1",scale:"가족 건강",scalePassage:"P1",resultPassage:"P2",highScoreMeans:"낮음",largerAtScore:"낮음",describedAt:"높음"}],
+   claims:[{sentence:"S1",quote:"P2",kind:"관찰",supported:true}]};
+  const line={S1:"가족이 건강할수록 간접효과가 컸다."};
+  assert.deepEqual(auditArticle(report,line,evidence).problems,[]);
+  report.contrasts[0].describedAt="낮음";
+  assert.match(auditArticle(report,{S1:"가족이 건강하지 않을수록 간접효과가 컸다."},evidence).problems.join(),/척도 방향/);
 });

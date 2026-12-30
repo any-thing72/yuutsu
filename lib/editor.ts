@@ -195,6 +195,8 @@ export async function manualEligible(
   status: string,
 ) {
   if (v < 2) return false;
+  const [last]=await t`select result from fact_checks where article_id=${id} order by version desc,created desc limit 1`;
+  if(last?.result.pass===false)return false;
   if (status === "수동 검토") return true;
   if (!["검증 중", "수정 요청", "검토 대기"].includes(status)) return false;
   const [match] =
@@ -274,7 +276,7 @@ export async function command(
       ).length > 0;
     const passed =
       manual ||
-      manualPublish ||
+      (manualPublish && fact?.result.pass!==false) ||
       (fact?.result.pass && ["검토 대기", "승인", "발행"].includes(a.status));
     if (op === "approve") {
       check(passed, "최종 원고 팩트체크 통과가 필요합니다.");

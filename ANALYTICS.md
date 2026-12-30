@@ -10,11 +10,31 @@
 4. Actions에서 Daily audience and search trends를 수동 실행한다. 이후 매일 한국시간 06시 17분에 예약 실행된다. 로컬에서는 별도 테스트 계정으로 `node --env-file=.env.local --import tsx scripts/analytics.ts`를 사용한다. 실제 키를 넣으면 유료 호출이 발생할 수 있다.
 5. 관리자 화면에서 마지막 갱신과 호출 이력, 그래프를 확인한다. 같은 날 재실행했을 때 이미 처리한 그룹의 호출 수는 늘지 않는다. HTTP 401/403이면 키와 API 이용 권한, 400이면 요청 형식과 검색어를 확인한다. 키가 없으면 ‘인증정보 없음’이 기록된다. 키 변경 후 이미 실패한 그룹은 다음 한국 날짜에 다시 대상이 된다.
 
-## Google 데이터 연결 (선택)
+## Google 측정과 보고서 연결
 
-GA4 Data API와 Search Console API를 활성화한 Google Cloud 서비스 계정에 해당 GA4 속성 및 Search Console 사이트의 읽기 권한을 부여한다. 서비스 계정 JSON은 Actions Secret `GOOGLE_SERVICE_ACCOUNT_JSON`으로 등록한다. Actions Variables에 숫자 속성 ID `GA4_PROPERTY_ID`와 등록한 속성 표기 그대로의 `GSC_SITE_URL`을 지정한다. 예를 들어 URL 접두어 속성은 `https://yuutsu.vercel.app/`이다. 한쪽만 설정해도 된다. GA4에서 기사 페이지 조회가 이미 측정되고 있어야 한다.
+### GA4 웹 스트림
 
-GA4에서 어제까지 180일의 기사 경로별 일별 조회 수와 참여 초를 조회한다. 한 번의 보고서 요청으로 7·30·90일과 직전 동기간의 기사별 합계를 저장하며 기존 30일 필드도 유지한다. 25만 행을 초과하거나 기타 행으로 자료가 손실된 응답은 저장하지 않는다. GA4 속성 시간대는 서울로 맞춘다. Search Console은 지연을 고려해 3일 전까지 30일의 검색어 최대 500개에서 노출 5회 이상인 한글·공백 2~32자만 저장한다. 개별 사용자 식별자를 수집하지 않는다. 검색어에 이름 등 민감한 표현이 포함될 수 있으므로 관리자만 열람하고 그룹에는 개인 정보를 입력하지 않는다. 최근 7일 이내의 마지막 성공 집계만 활용한다. 데이터가 없으면 해당 소스에 — 를 표시한다. Supabase 자체 조회는 audience_daily에서 별도로 집계한다.
+1. [Google Analytics](https://analytics.google.com/) 관리에서 기존 보고서가 사용하는 속성을 선택한다. 속성 세부정보의 숫자 속성 ID와 GitHub Actions 변수 `GA4_PROPERTY_ID`가 같은지 확인한다. 보고 시간대는 대한민국 서울로 맞춘다.
+2. 같은 속성에서 데이터 수집 및 수정 → 데이터 스트림 → 웹으로 이동한다. `https://yuutsu.vercel.app`의 기존 스트림을 선택하거나 없을 때만 추가한다. 스트림 세부정보에서 `G-`로 시작하는 측정 ID를 복사한다. 숫자 스트림 ID와 구별한다.
+3. 스트림에서 향상된 측정을 끈다. 브라우저 기록 변경, 사이트 검색, 양식, 이탈 클릭 등의 자동 수집을 사용하지 않는다. 별도의 GTM이나 두 번째 Google 태그를 설치하지 않는다. 사용자 제공 데이터 수집, Google 신호 데이터 수집, 광고 개인 최적화는 사용하지 않는다. 데이터 삭제 설정에서 이메일과 쿼리 매개변수 삭제를 켜고 q, query, search, email, token, code 등을 등록한다. 보관 기간도 직접 검토한다.
+4. Vercel 프로젝트 → Settings → Environment Variables에서 Production에 `GA4_MEASUREMENT_ID`를 저장하고 Production을 다시 배포한다. 미설정이면 방문 태그를 로드하지 않는다. 이 ID는 브라우저에 보이는 공개 식별자다. 서비스 계정 키는 브라우저에 전달하지 않는다. 미리보기에는 운영 ID를 넣지 않는다.
+5. 관리 → 맞춤 정의 → 맞춤 측정기준 만들기에서 이벤트 범위의 매개변수 `entry_source`를 등록하면 유입 분류를 볼 수 있다. 외부 참조 주소는 허용 목록의 도메인으로 줄이고 그 밖에는 other, 직접 방문은 direct, 내부 이동은 internal로 기록한다. 원본 URL, UTM, 검색어를 전송하지 않는다.
+6. 일반 방문 분석을 허용한 별도 브라우저에서 홈 → 공개 기사 → 소개 순으로 이동한다. 개발자 도구 Network에서 gtag/js와 g/collect를 확인한다. tid가 위 측정 ID인지, en이 page_view인 이벤트가 이동당 하나인지, dl에 경로만 남는지, dt가 Reader 또는 Article인지, dr에 검색어가 없는지 확인한다. GA4 보고서 → 실시간에서 page_view 수신과 경로를 확인한다. HTTP 전송 성공만으로는 속성 수신을 확정할 수 없다. 거부 후 새로고침과 화면 전환에서도 Google 요청이 없어야 한다.
+7. 일반 방문 분석은 기존 기본 허용 정책을 따른다. 선택적 회원 분석 동의는 별도로 관리한다. 익명 브라우저 쿠키, IP를 포함한 네트워크 처리와 기사 UUID를 통한 열람 주제 유추 가능성이 있으므로 서비스의 처리방침, 지역별 동의 요건과 Google 정책을 운영자가 확인한 뒤 활성화한다. 계정, 검색, 개인정보, 관리자, 유료 기사에는 페이지뷰를 보내지 않는다.
+
+### Google Cloud와 Search Console
+
+1. [Cloud 콘솔](https://console.cloud.google.com/apis/library)에서 기존 서비스 계정의 프로젝트를 선택해 Google Analytics Data API와 Google Search Console API를 활성화한다. 기존 키를 사용할 수 있다. 수집기는 analytics.readonly와 webmasters.readonly 범위만 요청한다.
+2. GA4 관리 → 속성 액세스 관리에서 서비스 계정의 client_email에 뷰어 권한을 부여한다. [Search Console](https://search.google.com/search-console)에서 소유권을 확인한 정확한 속성을 선택한다. 설정 → 사용자 및 권한에서 같은 이메일에 실적을 볼 수 있는 제한된 사용자 권한을 부여한다. 소유권 이전이나 사이트맵 제출은 필요하지 않다.
+3. GitHub 저장소 Settings → Secrets and variables → Actions에서 Secrets에 `GOOGLE_SERVICE_ACCOUNT_JSON`(서비스 계정 JSON 전체)과 기존 `WORKER_DATABASE_URL`을 유지한다. Variables에는 `GA4_PROPERTY_ID`(숫자만)와 `GSC_SITE_URL`을 등록한다. URL 접두어 속성은 `https://yuutsu.vercel.app/`로 끝의 슬래시까지 맞춘다. 도메인 속성이라면 등록된 `sc-domain:도메인` 표기를 그대로 사용한다. 웹 서버는 DB에서 집계만 읽으므로 이 키를 Vercel에 추가할 필요가 없다.
+4. Actions → Daily audience and search trends → Run workflow를 실행하고 /admin/analytics에서 날짜와 수집 상태를 확인한다. 403이면 API 활성화, 서비스 계정 이메일 권한, 속성 표기를 확인한다. 성공한 같은 날의 요청은 캐시에서 읽고 실패분만 재시도한다. 기존 analytics_snapshots를 그대로 사용한다.
+
+### 기간과 해석
+
+- GA4는 어제까지 180일의 기사 경로별 조회수와 참여 초를 한 번에 가져온다. 25만 행 초과 또는 데이터 손실 응답은 저장하지 않는다. 자체 조회는 audience_daily에 별도 집계한다.
+- Search Console 웹 실적은 미국 태평양 시간 기준 날짜를 쓴다. 한국 날짜 3일 전까지 최근 15일 중 마지막 관측일을 확인하고 그날까지 최대 180일을 수집한다. 최근 7·30·90일과 직전 동일 기간을 비교한다. CTR은 총 클릭/총 노출, 순위는 노출수 가중 평균이다. 증감률은 이전 값 대비 변화율이며 이전 값이 없거나 0이면 계산하지 않는다.
+- 검색어, 페이지, 검색어와 페이지 조합을 각각 조회한다. 한 번에 25,000행씩 읽고 각 차원에서 10만 행에 도달하면 불완전한 결과를 저장하지 않는다. Google이 제공하지 않은 행은 복원하지 않는다. 검색어는 해당 기간 노출 5회 이상인 한글·영문·공백 2~32자만 표시한다. 유입 TOP 10은 클릭이 있는 항목을 클릭수와 노출수 순으로 정렬한다. 기사별 집계는 공개된 무료 기사 UUID로만 연결한다. URL 매개변수, 세션, 개인 식별자와 검색어를 결합하지 않는다.
+- 관리자만 검색어 집계를 열람한다. 개인 이름이 포함될 가능성이 있으므로 그룹에 개인정보를 넣지 않는다. 에이전트에는 최근 7일 안에 수집한 그룹별 30일 노출·클릭과 기사 수, GA4 및 자체 성과를 구분해 제공한다. 네이버는 상대 관심도로만 해석한다. 수집 실패 시 마지막 성공 날짜와 오류를 함께 확인한다.
 
 ## 수집과 해석
 

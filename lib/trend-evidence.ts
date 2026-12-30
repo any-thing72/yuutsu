@@ -21,6 +21,7 @@ export async function dashboardData(withChart = true) {
   return {
     sources: ctx.snapshots,
     gaDay: ctx.gaDay,
+    searchEnd: ctx.end,
     groups: groups.map((g) => ({ ...g, actual: audience(g, ctx) })),
   };
 }
@@ -60,18 +61,22 @@ export async function trendInput(
   if (stage !== 2 && stage !== 3) return;
   try {
     const [cfg] = await sql`select weight,exploration from trend_settings`;
-    if (!cfg.weight) return;
+
     // Stable exploration cohort across retries and both topic stages.
     if (
       parseInt(job.replaceAll("-", "").slice(0, 8), 16) % 100 <
       cfg.exploration
     )
       return;
-    await refreshTrends(false, stage === 2 ? titles : [question]);
-    const { groups, gaDay } = await dashboardData(false);
+    if (cfg.weight)
+      await refreshTrends(false, stage === 2 ? titles : [question]).catch(
+        () => undefined,
+      );
+    const { groups, gaDay, searchEnd } = await dashboardData(false);
     const entries = groups
       .flatMap((g) => {
         if (
+          !cfg.weight ||
           !g.enabled ||
           !g.metrics ||
           !g.day ||
@@ -107,7 +112,7 @@ export async function trendInput(
           b.name.length - a.name.length,
       );
     const comparisons =
-      stage === 2
+      stage === 2 && cfg.weight
         ? periods.flatMap((n) => {
             const board = interest(groups, n, koreaDay(), gaDay);
             if (!board.comparable) return [];
@@ -131,7 +136,29 @@ export async function trendInput(
             ];
           })
         : [];
-    if (!entries.length && !comparisons.length) return;
+    const searchConsole = groups
+      .filter(
+        (g) =>
+          g.enabled &&
+          g.actual.impressions !== null &&
+          (stage === 2 || matches(g, question)),
+      )
+      .sort((a, b) => b.actual.impressions! - a.actual.impressions!)
+      .slice(0, 10)
+      .map(({ name, actual: a }) => ({
+        name,
+        end: searchEnd,
+        days: 30,
+        impressions: a.impressions,
+        ctr: a.ctr,
+        position: a.position,
+        clicks: a.clicks,
+        articles: a.articles,
+        gaViews: a.ga,
+        gaSeconds: a.seconds,
+        ownViews: a.views,
+      }));
+    if (!entries.length && !comparisons.length && !searchConsole.length) return;
     const [previous] = comparisons.length
       ? await sql`select data->'interestPlans' plans from topics
        where data ? 'interestPlans' and created>now()-interval '30 days' order by created desc limit 1`
@@ -141,6 +168,7 @@ export async function trendInput(
       .sort()
       .at(-1);
     return {
+      searchConsole,
       comparisons,
       previousPlan: previous?.plans?.find(
         (p: { days: number }) => p.days === 30,

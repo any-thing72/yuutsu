@@ -1,3 +1,4 @@
+import { searchReport } from "./search-console";
 import { aggregateDays, type ActivityDay } from "./interest";
 // Optional, read-only daily imports. Store aggregates only, never OAuth responses.
 import { sign } from "node:crypto";
@@ -44,10 +45,29 @@ export async function importAudience() {
     GA4_PROPERTY_ID: ga,
     GSC_SITE_URL: site,
   } = process.env;
-  if (!key || (!ga && !site)) return;
-  const day = koreaDay(),
-    token = await accessToken(key);
-  async function collect(provider: string, url: string, body: unknown) {
+  const day = koreaDay();
+  const done =
+    await sql`select provider from analytics_snapshots where day=${day} and (provider='ga4' or (payload->0->>'site'=${site || ""} and payload->0 ? 'queries'))`;
+  const needGa =
+    ga && /^\d+$/.test(ga) && !done.some((x) => x.provider === "ga4");
+  const needSearch = !done.some((x) => x.provider === "gsc");
+  if (!needGa && !needSearch) return;
+  async function save(provider: string, data: unknown) {
+    await sql`insert into analytics_snapshots values(${provider},${day},${json(data)}::text::jsonb)
+   on conflict(provider,day) do update set payload=excluded.payload where not (analytics_snapshots.payload->0 ? 'queries') or excluded.payload->0 ? 'queries'`;
+  }
+  async function failure(error: string) {
+    await save("gsc", [{ error, site: site || "" }]);
+  }
+  if (!key || !site) {
+    if (needSearch) await failure("인증 또는 속성 미설정");
+    if (!key || !needGa) return;
+  }
+  const token = await accessToken(key).catch(async () => {
+    if (site && needSearch) await failure("Google 인증 실패");
+    throw Error("Google 인증 실패");
+  });
+  async function request(provider: string, url: string, body: unknown) {
     const res = await fetch(url, {
       method: "POST",
       redirect: "error",
@@ -65,36 +85,32 @@ export async function importAudience() {
       (rowCount > rows.length || metadata?.dataLossFromOtherRow)
     )
       throw Error("GA4 불완전한 응답");
+    if (!Array.isArray(rows)) throw Error("Google 응답 오류");
+    return rows;
+  }
+  async function collect(provider: string, url: string, body: unknown) {
+    const rows = await request(provider, url, body);
     const daily: ActivityDay[] = [];
-    const data = [];
+
     for (const r of rows) {
-      if (provider === "ga4") {
-        const id = /^\/article\/([0-9a-f-]{36})\/?$/.exec(
-          r.dimensionValues[0].value,
-        )?.[1];
-        if (id)
-          daily.push({
-            date: r.dimensionValues[1].value.replace(
-              /^(\d{4})(\d{2})(\d{2})$/,
-              "$1-$2-$3",
-            ),
-            id,
-            views: Number(r.metricValues[0].value),
-            seconds: Number(r.metricValues[1].value),
-          });
-      } else if (r.impressions >= 5 && /^[가-힣 ]{2,32}$/.test(r.keys[0])) {
-        data.push({
-          query: r.keys[0],
-          clicks: r.clicks,
-          impressions: r.impressions,
+      const id = /^\/article\/([0-9a-f-]{36})\/?$/.exec(
+        r.dimensionValues[0].value,
+      )?.[1];
+      if (id)
+        daily.push({
+          date: r.dimensionValues[1].value.replace(
+            /^(\d{4})(\d{2})(\d{2})$/,
+            "$1-$2-$3",
+          ),
+          id,
+          views: Number(r.metricValues[0].value),
+          seconds: Number(r.metricValues[1].value),
         });
-      }
     }
-    await sql`insert into analytics_snapshots values(${provider},${day},${json(provider === "ga4" ? aggregateDays(daily, day) : data)}::text::jsonb)
-   on conflict(provider,day) do update set payload=excluded.payload`;
+    await save("ga4", aggregateDays(daily, day));
   }
   const tasks = [];
-  if (ga && /^\d+$/.test(ga))
+  if (needGa)
     tasks.push(
       collect(
         "ga4",
@@ -121,21 +137,34 @@ export async function importAudience() {
         },
       ),
     );
-  if (site)
+  if (site && needSearch) {
+    const url =
+      "https://www.googleapis.com/webmasters/v3/sites/" +
+      encodeURIComponent(site) +
+      "/searchAnalytics/query";
     tasks.push(
-      collect(
-        "gsc",
-        "https://www.googleapis.com/webmasters/v3/sites/" +
-          encodeURIComponent(site) +
-          "/searchAnalytics/query",
-        {
-          startDate: dayAt(day, -32),
-          endDate: dayAt(day, -3),
-          dimensions: ["query"],
-          rowLimit: 500,
-        },
-      ),
+      (async () => {
+        const ids = new Set(
+          (
+            await sql`select id from published where not paid and published_at<=now()`
+          ).map((x) => String(x.id)),
+        );
+        const report = await searchReport(site, day, ids, (body) =>
+          request("gsc", url, body),
+        );
+        await save("gsc", [{ site, ...report }]);
+      })().catch(async (e) => {
+        await failure(
+          /^gsc \d+$|^확정 데이터 미수신$|^Search Console 수집 한도$/.test(
+            e.message,
+          )
+            ? e.message
+            : "수집 실패",
+        );
+        throw e;
+      }),
     );
+  }
   for (const r of await Promise.allSettled(tasks))
     if (r.status === "rejected")
       console.warn("Google 분석 수집 실패 · 권한과 속성 확인");

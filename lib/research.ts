@@ -181,9 +181,13 @@ export function markup(raw: string, xml: boolean) {
       const value = node.text();
       if (!value.trim() || parts.some((p) => p.text.includes(value))) continue;
       parts.push({
-        heading: node.closest("sec").children("title").first().text() || "본문",
+        heading: node.closest("fig,table-wrap").children("label").first().text() || node.closest("sec").children("title").first().text() || "본문",
         text: value,
       });
+    }
+    for(const caption of body.find("fig > caption,table-wrap > caption,table-wrap-foot").toArray()){
+      const text=$(caption).text().trim();
+      if(text&&!parts.some(p=>p.text===text))parts.push({heading:$(caption).parent().children("label").text()||"표·그림 설명",text});
     }
     for (const table of body.find("table").toArray()) {
       const text = $(table)

@@ -1,3 +1,4 @@
+import type { Report } from "./search-console";
 import { combine, type Windows } from "./interest";
 import { sql } from "./db";
 import { dayAt, koreaDay } from "./trend-metrics";
@@ -57,13 +58,29 @@ export function discover(text: string, origin: string) {
   return output;
 }
 type Ga = { id: string; views: number; seconds: number; windows?: Windows };
-type Gsc = { query: string; clicks: number; impressions: number };
+type Gsc = {
+  query: string;
+  clicks: number;
+  impressions: number;
+  position?: number;
+};
 export async function context() {
   const snapshots =
-    await sql`select distinct on(provider) * from analytics_snapshots where day>=${dayAt(koreaDay(), -7)} order by provider,day desc`;
+    await sql`select distinct on(provider) * from analytics_snapshots where day>=${dayAt(koreaDay(), -7)} and not (payload->0 ? 'error') is true order by provider,day desc`;
   const ga: Ga[] = snapshots.find((x) => x.provider === "ga4")?.payload ?? [];
-  const queries: Gsc[] =
-    snapshots.find((x) => x.provider === "gsc")?.payload ?? [];
+  const payload = snapshots.find((x) => x.provider === "gsc")?.payload ?? [];
+  const report: Report | undefined = payload[0]?.queries
+    ? payload[0]
+    : undefined;
+  const queries: Gsc[] = report
+    ? report.end < dayAt(koreaDay(), -10)
+      ? []
+      : report.queries.flatMap((x) =>
+          x.windows[30].current
+            ? [{ query: x.query!, ...x.windows[30].current }]
+            : [],
+        )
+    : payload;
   const articles = await sql`select p.id,p.data->>'title' title,
   (select string_agg(b->>'text',' ') from jsonb_array_elements(p.data->'blocks') b where b->>'type'='소제목') headings,
   coalesce(r.views,0)::int as views from published p left join
@@ -76,6 +93,7 @@ export async function context() {
   }));
   return {
     library,
+    end: report?.end,
     gaDay:
       ga.length && ga.every((a) => a.windows)
         ? (snapshots
@@ -92,7 +110,15 @@ export async function context() {
 export function audience(g: Group, c: Awaited<ReturnType<typeof context>>) {
   const hits = c.library.filter((a) => matches(g, a.text));
   const queries = c.queries.filter((q) => matches(g, q.query));
+  const impressions = queries.reduce((s, q) => s + q.impressions, 0);
+  const clicks = queries.reduce((s, q) => s + q.clicks, 0);
   return {
+    ctr: impressions ? clicks / impressions : null,
+    position:
+      impressions && queries.every((q) => q.position !== undefined)
+        ? queries.reduce((s, q) => s + q.impressions * q.position!, 0) /
+          impressions
+        : null,
     articles: hits.length,
     windows: c.gaDay
       ? combine(hits.flatMap((a) => (a.ga?.windows ? [a.ga.windows] : [])))
@@ -102,9 +128,8 @@ export function audience(g: Group, c: Awaited<ReturnType<typeof context>>) {
       ? hits.reduce((s, a) => s + (a.ga?.views ?? 0), 0)
       : null,
     seconds: hits.reduce((s, a) => s + (a.ga?.seconds ?? 0), 0),
-    clicks: c.snapshots.some((x) => x.startsWith("gsc"))
-      ? queries.reduce((s, q) => s + q.clicks, 0)
-      : null,
+    impressions: impressions || null,
+    clicks: queries.length ? clicks : null,
   };
 }
 export async function discoverGroups(priority: string[] = []) {

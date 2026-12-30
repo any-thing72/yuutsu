@@ -98,6 +98,75 @@ try {
     });
     assert.ok(fit, "footer size and overlap");
   };
+  if (!live) {
+    const events = [];
+    const scripts = [];
+    await context.route(
+      "https://www.googletagmanager.com/**",
+      async (route) => {
+        scripts.push(route.request().url());
+        await route.fulfill({
+          contentType: "application/javascript",
+          body: `
+        const dispatch = args => {
+          if(args[0]==="event") fetch("https://www.google-analytics.com/g/collect",{
+            method:"POST",body:JSON.stringify(Array.from(args)),mode:"no-cors"
+          });
+        };
+        dataLayer.forEach(dispatch);
+        dataLayer.push = function(args){dispatch(args);return Array.prototype.push.call(this,args)}
+      `,
+        });
+      },
+    );
+    await context.route(
+      "https://www.google-analytics.com/**",
+      async (route) => {
+        events.push(JSON.parse(route.request().postData()));
+        await route.fulfill({ status: 204 });
+      },
+    );
+    if (process.env.TEST_GA) {
+      await page.goto(
+        base + path + "?q=private-input&email=secret#private-fragment",
+        { referer: "https://search.naver.com/search?q=private-input" },
+      );
+      await page.waitForSelector("iframe[src='/api/measurement']", {
+        state: "attached",
+      });
+      await page
+        .waitForResponse((r) => r.url().includes("/g/collect"), {
+          timeout: 2000,
+        })
+        .catch(() => {});
+      await footer.locator('a[href="/about#intro"]').click();
+      await page.waitForURL("**/about#intro");
+      await footer.locator('a[href="/about#principles"]').click();
+      await page.waitForURL("**/about#principles");
+      await page.waitForTimeout(300);
+      assert.deepEqual(scripts, [
+        "https://www.googletagmanager.com/gtag/js?id=G-0000000000",
+      ]);
+      assert.deepEqual(
+        events.map((e) => [e[1], e[2].page_location]),
+        [
+          ["page_view", base + path],
+          ["page_view", base + "/about"],
+        ],
+      );
+      assert.equal(events[0][2].page_title, "Article");
+      assert.equal(events[0][2].page_referrer, "https://naver.com/");
+      assert.doesNotMatch(JSON.stringify(events), /private|secret|테스트|@/);
+      await open("/search?q=private-input");
+      assert.equal(
+        await page.locator('iframe[src="/api/measurement"]').count(),
+        0,
+      );
+      console.log(
+        "PASS simulated GA4 transport · article, SPA, duplicate anchor, sanitized source, excluded search",
+      );
+    }
+  }
   await open("/");
   await verifyFooter();
   await footer.getByRole("button", { name: "RSS 주소 복사" }).click();
@@ -132,6 +201,11 @@ try {
     await page.locator("#settings [role=status]").waitFor();
   };
   await op("deny");
+  if (!live)
+    assert.equal(
+      (await context.request.get(base + "/api/measurement")).status(),
+      204,
+    );
   const attempts = [];
   page.on("request", (r) => {
     if (

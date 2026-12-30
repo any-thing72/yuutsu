@@ -1,3 +1,4 @@
+import { auditSchema, contrasts, kind } from "./statistics";
 import { z } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 const str = z.string(),
@@ -36,18 +37,45 @@ export const improvement = z.object({
 export const visualPlan = z.object({
   reason: str,
   visual: z
-    .object({
-      type: z.enum(["비교", "과정도"]),
-      after: z.number().int().min(1),
-      rows: z
-        .array(z.object({ label: str, detail: str }))
-        .min(2)
-        .max(4),
-      sources: z.array(str).min(1),
-    })
+    .union([
+      z.object({
+        type: z.enum(["비교", "과정도"]),
+        after: z.number().int().min(1),
+        rows: z
+          .array(z.object({ label: str, detail: str }))
+          .min(2)
+          .max(4),
+        sources: z.array(str).min(1),
+      }),
+      z.object({
+        type: z.enum(["막대그래프", "선그래프"]),
+        after: z.number().int().min(1),
+        sources: z.array(str).min(1).max(1),
+        unit: str,
+        direction: str,
+        rows: z
+          .array(
+            z.object({
+              label: str,
+              value: z.number(),
+              low: z.number().nullable(),
+              high: z.number().nullable(),
+            }),
+          )
+          .min(2)
+          .max(8),
+      }),
+    ])
     .nullable(),
 });
+const finding = z.object({
+  observation: str,
+  meaning: str,
+  unknown: str,
+  statistics: str,
+});
 export const researchPlan = z.object({
+  finding: finding.optional(),
   analysis: str.trim().min(1),
   limitations: str.trim().min(1),
   sufficient: bool,
@@ -120,7 +148,13 @@ const forms: Record<number, z.ZodObject> = {
 };
 export function outputFormat(
   stage: number,
-  anchors?: { sentences: string[]; passages: string[]; sources?: string[]; readerTerms?:boolean; compareInterests?:boolean },
+  anchors?: {
+    sentences: string[];
+    passages: string[];
+    sources?: string[];
+    readerTerms?: boolean;
+    compareInterests?: boolean;
+  },
 ) {
   if (stage === 6 && anchors)
     return zodTextFormat(protectedEdit, "protected_edit");
@@ -128,19 +162,39 @@ export function outputFormat(
   if (stage === 2 && anchors?.sources?.length) {
     return zodTextFormat(
       forms[2].extend({
-        ...(anchors.compareInterests? {interestPlans:z.array(z.object({days:z.number().int(),analysis:str,acquisition:str,retention:str})).max(3)}:{}),
-        ...(anchors.readerTerms ? { readerTerms:z.array(z.string()).max(5) } : {}),
+        ...(anchors.compareInterests
+          ? {
+              interestPlans: z
+                .array(
+                  z.object({
+                    days: z.number().int(),
+                    analysis: str,
+                    acquisition: str,
+                    retention: str,
+                  }),
+                )
+                .max(3),
+            }
+          : {}),
+        ...(anchors.readerTerms
+          ? { readerTerms: z.array(z.string()).max(5) }
+          : {}),
         ids: z.array(z.enum(anchors.sources)).min(1).max(3).nullable(),
       }),
       "library_question",
     );
   }
   if (stage === 4 && anchors?.sources?.length) {
-    const selected = z.array(z.object({
-      id: z.enum(anchors.sources),
-      contribution: str,
-    }));
-    return zodTextFormat(researchPlan.extend({selected}), "article_research");
+    const selected = z.array(
+      z.object({
+        id: z.enum(anchors.sources),
+        contribution: str,
+      }),
+    );
+    return zodTextFormat(
+      researchPlan.extend({ selected, finding }),
+      "article_research",
+    );
   }
   if ((stage === 8 || stage === 14) && anchors) {
     const schema = forms[8].extend({
@@ -153,8 +207,18 @@ export function outputFormat(
       ),
     });
     if (stage === 14)
-      return zodTextFormat(schema.omit({focused:true,answersTitle:true}), "post_evidence");
-    return zodTextFormat(schema, "article_evidence");
+      return zodTextFormat(
+        schema.omit({ focused: true, answersTitle: true }),
+        "post_evidence",
+      );
+    return zodTextFormat(
+      schema.extend({
+        checks: auditSchema,
+        contrasts,
+        claims: z.array(schema.shape.claims.element.extend({ kind })),
+      }),
+      "article_evidence",
+    );
   }
   return forms[stage]
     ? zodTextFormat(forms[stage], "editorial_" + stage)

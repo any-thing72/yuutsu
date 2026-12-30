@@ -117,6 +117,7 @@ export async function refreshTrends(daily = false, priority: string[] = []) {
   const id = process.env.NAVER_API_CLIENT_ID?.trim(),
     key = process.env.NAVER_API_CLIENT_SECRET?.trim();
   if (!id || !key) {
+    if (daily && process.env.GSC_SITE_URL) await discoverGroups(priority);
     if (daily)
       await sql`update trend_settings set state='인증정보 없음',checked_at=now()`;
     return;

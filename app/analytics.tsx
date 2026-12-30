@@ -1,3 +1,4 @@
+import { SearchBoard } from "./search-board";
 import { InterestBoard } from "./interest-board";
 import { interest } from "../lib/interest";
 import { sql } from "../lib/db";
@@ -133,6 +134,7 @@ export async function Analytics({ period }: { period?: string }) {
           gaDay,
         )}
       />
+      <SearchBoard n={period==="7"?7:period==="90"?90:30} />
       <section>
         <h2>API 연결 및 수집</h2>
         <p>
