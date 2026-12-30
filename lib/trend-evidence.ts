@@ -1,0 +1,116 @@
+import { sql } from "./db";
+import { context, audience, matches, type Group } from "./trend-candidates";
+import { koreaDay, dayAt, type Metrics, type Point } from "./trend-metrics";
+import { refreshTrends } from "./naver-trends";
+
+type Row = Group & {
+  day: Date | null;
+  metrics: Metrics | null;
+  points: Point[];
+  call_id: string;
+};
+export async function dashboardData(withChart = true) {
+  const [groups, ctx] = await Promise.all([
+    sql<Row[]>`select g.*,s.day,s.metrics,s.call_id,
+ case when ${withChart} then (select jsonb_agg(item order by item->>'period')
+ from jsonb_array_elements(s.points) item where item->>'period'>=to_char(s.day-90,'YYYY-MM-DD')) end points
+ from trend_groups g left join lateral(select * from trend_series where revision=g.revision order by day desc limit 1)s on true order by g.created,g.name`,
+    context(),
+  ]);
+  return {
+    sources: ctx.snapshots,
+    groups: groups.map((g) => ({ ...g, actual: audience(g, ctx) })),
+  };
+}
+type Observed = Awaited<ReturnType<typeof dashboardData>>["groups"][number];
+export function demand(m: Metrics, a: Observed["actual"], research: boolean) {
+  const { relative } = m.month;
+  if (relative === null || m.sustained === null) return null;
+  const change = [m.week.change, m.quarter.change].filter(
+    (x): x is number => x !== null,
+  );
+  const growth = change.length
+    ? change.reduce((sum, x) => sum + Math.max(-1, Math.min(x / 100, 1)), 0) /
+      change.length
+    : 0;
+  const level = relative / (1 + relative);
+  const engagement = a.ga ? Math.min(1, a.seconds / a.ga / 60) : 0;
+  const interest = Math.min(
+    1,
+    Math.log1p(Math.max(a.views, a.ga ?? 0) + (a.clicks ?? 0)) / Math.log(101),
+  );
+  const score =
+    30 * level +
+    (15 * (1 + (m.spike ? Math.min(0, growth) : growth))) / 2 +
+    20 * m.sustained +
+    10 / (1 + a.articles) +
+    (research ? 15 : 0) +
+    (8 * interest + 2 * engagement);
+  return Math.round(score * 100) / 100;
+}
+
+export async function trendInput(
+  stage: number,
+  question: string,
+  titles: string[],
+  job: string,
+) {
+  if (stage !== 2 && stage !== 3) return;
+  try {
+    const [cfg] = await sql`select weight,exploration from trend_settings`;
+    if (!cfg.weight) return;
+    // Stable exploration cohort across retries and both topic stages.
+    if (
+      parseInt(job.replaceAll("-", "").slice(0, 8), 16) % 100 <
+      cfg.exploration
+    )
+      return;
+    await refreshTrends(false, stage === 2 ? titles : [question]);
+    const { groups } = await dashboardData(false);
+    const entries = groups
+      .flatMap((g) => {
+        if (
+          !g.enabled ||
+          !g.metrics ||
+          !g.day ||
+          g.day.toISOString().slice(0, 10) < dayAt(koreaDay(), -2)
+        )
+          return [];
+        const research = titles.some((t) => matches(g, t));
+        if (stage === 3 && !matches(g, question)) return [];
+        const value = demand(g.metrics, g.actual, research);
+        if (value === null) return [];
+        return [
+          {
+            name: g.name,
+            terms: g.terms.slice(0, 4),
+            asOf: dayAt(g.day.toISOString().slice(0, 10), -1),
+            call: g.call_id,
+            metrics: g.metrics,
+            actual: g.actual,
+            research,
+            value,
+          },
+        ];
+      })
+      .sort(
+        (a, b) =>
+          Number(b.research) - Number(a.research) ||
+          b.name.length - a.name.length,
+      );
+    if (!entries.length) return;
+    const asOf = entries
+      .map((e) => e.asOf)
+      .sort()
+      .at(-1);
+    return {
+      weight: Number(cfg.weight),
+      entries: entries
+        .filter((e) => e.asOf === asOf)
+        .slice(0, stage === 3 ? 1 : 10),
+    };
+  } catch {
+    return;
+  }
+}
+export type TrendInput = Awaited<ReturnType<typeof trendInput>>;

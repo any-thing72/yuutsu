@@ -31,6 +31,8 @@ jobs:
           MODE: ${{ inputs.mode || 'library' }}
           ARTICLE_ID: ${{ inputs.article_id }}
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          NAVER_API_CLIENT_ID: ${{ secrets.NAVER_API_CLIENT_ID }}
+          NAVER_API_CLIENT_SECRET: ${{ secrets.NAVER_API_CLIENT_SECRET }}
           MODEL_RATES: ${{ vars.MODEL_RATES }}
           OPENAI_API_KEY: ${{ inputs.mode != 'library' && secrets.OPENAI_API_KEY || '' }}
           UNPAYWALL_EMAIL: ${{ secrets.UNPAYWALL_EMAIL }}

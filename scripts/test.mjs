@@ -46,10 +46,11 @@ try {
       readFileSync("supabase/migrations/202609080001_dispatch.sql", "utf8"),
     )
     .simple();
+  await test.unsafe(readFileSync("supabase/migrations/202609090001_search_trends.sql", "utf8")).simple();
   await test.end();
   const r = spawnSync(
     process.execPath,
-    ["--import", "tsx", "--test", "tests/pipeline.test.ts"],
+    ["--import", "tsx", "--test", "--test-concurrency=1", "tests/pipeline.test.ts", "tests/trends.test.ts"],
     {
       stdio: "inherit",
       env: {
@@ -57,6 +58,8 @@ try {
         DATABASE_URL: url.href,
         MODEL_RATES: '{"gpt-4.1-mini":[0.4,1.6]}',
         OPENAI_API_KEY: "test",
+        NAVER_API_CLIENT_ID: "",
+        NAVER_API_CLIENT_SECRET: "",
         X_ENABLED: "1",
         X_USER_TOKEN: "test",
         X_CLIENT_ID: "",

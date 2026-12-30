@@ -42,6 +42,8 @@ jobs:
         env:
           X_POST_ID: ${{ inputs.x_post }}
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          NAVER_API_CLIENT_ID: ${{ secrets.NAVER_API_CLIENT_ID }}
+          NAVER_API_CLIENT_SECRET: ${{ secrets.NAVER_API_CLIENT_SECRET }}
           SITE_URL: ${{ vars.SITE_URL || 'https://yuutsu.vercel.app' }}
           X_ONLY: ${{ vars.WORKER_ENABLED != '1' && '1' || '0' }}
           MODEL_RATES: ${{ vars.MODEL_RATES }}

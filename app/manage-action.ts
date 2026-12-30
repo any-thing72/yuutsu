@@ -8,7 +8,7 @@ export async function update(f: FormData) {
   const actor = await identify();
   if (!actor) redirect("/admin");
   const back = String(f.get("back"));
-  const dest = /^\/admin\/(concepts|collections|sales|edit\/[a-f0-9-]+)$/.test(
+  const dest = /^\/admin\/(analytics|concepts|collections|sales|edit\/[a-f0-9-]+)$/.test(
     back,
   )
     ? back

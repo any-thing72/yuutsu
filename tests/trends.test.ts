@@ -1,0 +1,284 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { sql } from "../lib/db";
+import { analyse, dayAt, koreaDay } from "../lib/trend-metrics";
+import { refreshTrends } from "../lib/naver-trends";
+import { dashboardData, trendInput } from "../lib/trend-evidence";
+import { discover } from "../lib/trend-candidates";
+import { score } from "../lib/pipeline";
+import { defaults } from "../lib/model";
+import { manage } from "../lib/manage";
+
+assert.match(process.env.DATABASE_URL!, /55432\/test_\d+$/);
+after(() => sql.end());
+const day = koreaDay(),
+  end = dayAt(day, -1);
+const series = (value: number, n = 762) =>
+  Array.from({ length: n }, (_, i) => ({
+    period: dayAt(end, -i),
+    ratio: value,
+  }));
+test("same-window normalization, missing days, seasonal repetition and spikes", () => {
+  const points = series(20),
+    ref = series(40);
+  const m = analyse(points, ref, end);
+  assert.equal(m.month.relative, 0.5);
+  assert.equal(
+    analyse(series(10), series(20), end).quarter.relative,
+    m.quarter.relative,
+  );
+  assert.equal(analyse(points, [], end).month.relative, null);
+  assert.equal(analyse(points, series(0), end).week.relative, null);
+  assert.equal(analyse(points.slice(1), ref, end).week.index, null);
+  assert.equal(m.sustained, 1);
+  points[0].ratio = 100;
+  assert.equal(analyse(points, ref, end).spike, true);
+  assert.equal(analyse(points, ref, end).week.change, 57.143);
+  const winter = series(10).map((x) => ({
+    ...x,
+    ratio: x.period.slice(5, 7) === "01" ? 50 : 10,
+  }));
+  assert.deepEqual(analyse(winter, ref, end).seasonal, [1]);
+  assert.ok(
+    discover("rumination and hypersomnia", "논문").some((x) =>
+      x.terms.includes("생각이 멈추지 않을 때"),
+    ),
+  );
+  assert.ok(discover("수면 중 악몽", "기사").some((x) => x.name === "악몽"));
+});
+test("Hub contract, server credentials, retry budget, cache and evidence", async () => {
+  delete process.env.NAVER_API_CLIENT_ID;
+  await refreshTrends(true);
+  assert.equal(
+    (await sql`select state from trend_settings`)[0].state,
+    "인증정보 없음",
+  );
+  process.env.NAVER_API_CLIENT_ID = "fixture-id";
+  process.env.NAVER_API_CLIENT_SECRET = "fixture-secret";
+  const calls: Request[] = [];
+  const original = global.fetch;
+  global.fetch = async (url, init) => {
+    const req = new Request(url, init);
+    calls.push(req);
+    if (calls.length === 1) return new Response("", { status: 503 });
+    const b = await req.clone().json();
+    return Response.json({
+      ...b,
+      results: b.keywordGroups.map((g: { groupName: string }, i: number) => ({
+        title: g.groupName,
+        data: series(i ? 20 : 40),
+      })),
+    });
+  };
+  try {
+    await sql`update trend_settings set budget=2`;
+    await Promise.all([refreshTrends(), refreshTrends()]);
+    assert.equal(calls.length, 2);
+    const req = calls[1];
+    assert.equal(
+      req.url,
+      "https://naverapihub.apigw.ntruss.com/search-trend/v1/search",
+    );
+    assert.equal(req.method, "POST");
+    assert.equal(req.headers.get("x-ncp-apigw-api-key-id"), "fixture-id");
+    assert.equal(req.headers.get("x-ncp-apigw-api-key"), "fixture-secret");
+    assert.equal(req.headers.get("content-type"), "application/json");
+    const body = await req.json();
+    assert.equal(body.timeUnit, "date");
+    assert.equal(body.endDate, end);
+    assert.equal(body.keywordGroups.length, 5);
+    assert.deepEqual(body.keywordGroups[0].keywords, ["건강"]);
+    assert.equal((await sql`select * from trend_series`).length, 4);
+    await refreshTrends();
+    assert.equal(calls.length, 2);
+    await sql`update trend_settings set budget=30`;
+    await refreshTrends();
+    await refreshTrends();
+    assert.equal(calls.length, 3);
+    assert.ok(
+      !JSON.stringify(await sql`select * from trend_calls`).includes(
+        "fixture-secret",
+      ),
+    );
+    const panel = await dashboardData();
+    assert.equal(panel.groups.filter((g) => g.metrics).length, 5);
+    const t = await trendInput(
+      3,
+      "무쾌감은 왜 생길까?",
+      ["Anhedonia"],
+      crypto.randomUUID(),
+    );
+    assert.ok(t?.entries[0].research);
+    const raw = {
+      ratings: [1, 1, 1, 1, 1],
+      reason: "검증",
+      fatal: false,
+      duplicate: false,
+    };
+    const applied = score(raw, defaults, 0, t);
+    assert.equal(applied.naver?.name, "무쾌감");
+    assert.ok(applied.total < 100);
+    assert.equal(
+      score({ ...raw, fatal: true }, defaults, 0, t).accepted,
+      false,
+    );
+    assert.equal(
+      score({ ...raw, duplicate: true }, defaults, 0, t).accepted,
+      false,
+    );
+    assert.equal(score(raw, defaults).total, 100);
+    await sql`update trend_settings set exploration=100`;
+    assert.equal(
+      await trendInput(3, "무쾌감", [], crypto.randomUUID()),
+      undefined,
+    );
+    const g = panel.groups[0];
+    const f = new FormData();
+    for (const [k, v] of Object.entries({
+      op: "trendGroup",
+      id: g.id,
+      name: g.name,
+      terms: "새 용어, 다른 표현",
+    }))
+      f.set(k, v);
+    await manage("test", f);
+    const [edited] = await sql`select * from trend_groups where id=${g.id}`;
+    assert.equal(edited.enabled, false);
+    assert.notEqual(edited.revision, g.revision);
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test("Google sources stay separate, agent terms join discovered groups and an auth error does not block scoring", async () => {
+  const { importAudience } = await import("../lib/google-audience");
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { discoverGroups, context } = await import("../lib/trend-candidates");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const id = crypto.randomUUID();
+  process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+    client_email: "fixture@example.com",
+    private_key: privateKey.export({ format: "pem", type: "pkcs8" }),
+  });
+  process.env.GA4_PROPERTY_ID = "123";
+  process.env.GSC_SITE_URL = "https://example.com/";
+  const original = global.fetch;
+  global.fetch = async (url) => {
+    if (String(url).includes("oauth2.googleapis"))
+      return Response.json({ access_token: "test" });
+    if (String(url).includes("analyticsdata"))
+      return Response.json({
+        rows: [
+          {
+            dimensionValues: [{ value: "/article/" + id }],
+            metricValues: [{ value: "44" }, { value: "100" }],
+          },
+        ],
+      });
+    if (String(url).includes("searchAnalytics"))
+      return Response.json({
+        rows: [
+          { keys: ["수면 중 악몽"], impressions: 22, clicks: 3 },
+          { keys: ["personal@example.com"], impressions: 40, clicks: 8 },
+        ],
+      });
+    return new Response("fixture-secret", { status: 401 });
+  };
+  try {
+    await importAudience();
+    const data = await context();
+    assert.equal(data.snapshots.length, 2);
+    assert.equal(data.queries.length, 1);
+    await sql`insert into topics(question,data) values('감정둔화란 무엇일까?', '{"readerTerms":["감정둔화","감정이 잘 느껴지지 않음"]}')`;
+    await discoverGroups();
+    assert.equal(
+      (
+        await sql`select name from trend_groups where name in ('악몽','감정둔화')`
+      ).length,
+      2,
+    );
+    await sql`update trend_settings set exploration=0`;
+    await refreshTrends();
+    assert.equal(
+      (await sql`select state from trend_settings`)[0].state,
+      "HTTP 401",
+    );
+    assert.equal(
+      await trendInput(3, "어떤 주제일까?", [], crypto.randomUUID()),
+      undefined,
+    );
+    assert.ok(
+      !JSON.stringify(await sql`select * from trend_calls`).includes(
+        "fixture-secret",
+      ),
+    );
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test("selection job stores matching demand in the topic evaluation and agent input", async () => {
+  const { step, libraryIds } = await import("../lib/pipeline");
+  const [source] = await libraryIds(2);
+  const [job] =
+    await sql`insert into pipeline_jobs(stage,until_stage,context) values(2,3,'{"library":true}') returning id`;
+  await sql`update settings set data=data||'{"enabled":true,"budget":100}'::jsonb`;
+  await sql`update trend_settings set budget=0,exploration=0`;
+  const [g] =
+    await sql`select name from trend_groups join trend_series using(revision) where enabled limit 1`;
+  const original = global.fetch;
+  let stage = 2;
+  const proposal = {
+    question: g.name + "은 언제 달라질까?",
+    readerTerms: [g.name, "기분 변화"],
+    knowledge: "발견",
+    value: "가치",
+    difference: "차이",
+    search: "research",
+    ids: [source],
+  };
+  const review = {
+    comparison: {
+      closest: "A1",
+      overlap: "주제만 동일",
+      newFinding: "새 측정",
+      repeatsCore: false,
+    },
+    ratings: [1, 1, 1, 1, 1],
+    fatal: false,
+    duplicate: false,
+    reason: "확인",
+  };
+  global.fetch = async () =>
+    Response.json({
+      object: "response",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [
+            {
+              type: "output_text",
+              text: JSON.stringify(stage === 2 ? proposal : review),
+            },
+          ],
+        },
+      ],
+      usage: { input_tokens: 50, output_tokens: 20 },
+    });
+  try {
+    await step(undefined, job.id);
+    stage = 3;
+    await step(undefined, job.id);
+    const [record] =
+      await sql`select evaluation,data from topics where question=${proposal.question}`;
+    assert.equal(record.evaluation?.naver?.name, g.name);
+    assert.deepEqual(record.data.readerTerms, proposal.readerTerms);
+    const inputs =
+      await sql`select input->'input'->'naverDemand' d from agent_runs where job_id=${job.id}`;
+    assert.equal(inputs.length, 2);
+    assert.ok(inputs.every((x) => x.d?.length));
+  } finally {
+    global.fetch = original;
+  }
+});

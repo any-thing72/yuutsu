@@ -1,3 +1,4 @@
+import { Analytics } from "./analytics";
 import { z } from "zod";
 import { Pending } from "./pending";
 import { Details } from "./details";
@@ -22,6 +23,7 @@ const menu: Record<string, string> = {
   topics: "주제 후보",
   concepts: "학술 개념",
   collections: "특집·교양서",
+  analytics: "검색 트렌드 분석",
   sales: "독자·판매 기록",
   sources: "자료 라이브러리",
   published: "발행된 기사",
@@ -457,7 +459,8 @@ export default async function Desk({
   const n = Math.max(1, Math.min(1000, Math.floor(Number(q.limit)) || 20));
   let content,
     more = false;
-  if (tab === "x") content = <XDesk id={id} q={q} n={n} />;
+  if (tab === "analytics") content = <Analytics />;
+  else if (tab === "x") content = <XDesk id={id} q={q} n={n} />;
   else if (["concepts", "collections", "sales"].includes(tab))
     content = <Manage tab={tab} />;
   else if (tab === "edit")

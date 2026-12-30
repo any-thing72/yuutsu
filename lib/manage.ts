@@ -39,6 +39,23 @@ export async function manage(actor: string, f: FormData) {
     throw Error("자체 결제 중지");
   await sql.begin(async (t) => {
     await t`insert into editorial_log(actor,action,target,detail) values(${actor},${op},${id},${json([...f].filter(([k]) => !k.startsWith("$")))}::text::jsonb)`;
+    if (op === "trendSettings") {
+      const number = (k:string,max:number) => z.coerce.number().int().min(0).max(max).parse(get(k) || "invalid");
+      await t`update trend_settings set budget=${number("budget",500)}, weight=${number("weight",100)}, exploration=${number("exploration",100)}`;
+      return;
+    }
+    if (op === "trendGroup") {
+      const name=z.string().min(2).max(40).parse(get("name"));
+      check(name!=="공통 기준","예약된 그룹 이름입니다.");
+      const terms=z.array(z.string().min(1).max(60)).min(1).max(20).parse(
+        [...new Set(get("terms").split(/[,\n]/).map(s=>s.trim()).filter(Boolean))]);
+      if(get("id")){
+        await t`update trend_groups set name=${name},terms=${terms}, enabled=${f.has("enabled")},
+          revision=case when terms is distinct from ${terms}::text[] or name<>${name} then gen_random_uuid() else revision end,
+          origin='관리자' where id=${z.uuid().parse(id)}`;
+      }else await t`insert into trend_groups(name,terms,enabled) values(${name},${terms},${f.has("enabled")})`;
+      return;
+    }
     if (op === "xrecord") {
       const urls = get("urls").split(/\s+/);
       const posted = new Date(get("posted") + ":00+09:00");

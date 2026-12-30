@@ -74,6 +74,8 @@ if (
   await client.query(
     readFileSync("supabase/migrations/202609070001_x_oauth.sql", "utf8"),
   );
+if (!(await client.query("select to_regclass('public.trend_settings') ready")).rows[0].ready)
+  await client.query(readFileSync("supabase/migrations/202609090001_search_trends.sql", "utf8"));
 await client.end();
 if (!existsSync(".env.local"))
   writeFileSync(
