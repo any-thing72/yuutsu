@@ -68,7 +68,8 @@ global.fetch = async (url, init) => {
           ],
         },
       ],
-      usage: { input_tokens: 50, output_tokens: 20 },
+      model:"gpt-4.1-mini-snapshot",
+      usage: { input_tokens: 50, input_tokens_details:{cached_tokens:15},output_tokens: 20,total_tokens:70 },
     });
   throw Error("Unexpected network");
 };
@@ -1395,6 +1396,15 @@ test("worker interruption and malformed X responses recover without posting or r
   ai = {choices:lines.map(text=>({text,claim:false,safe:true,novel:true,reason:"test",link:"none"}))};
   await step(n=>failures.push(n),job.id);
   const [done] = await sql`select j.status,j.error,r.output from pipeline_jobs j join agent_runs r on j.id=r.job_id where j.id=${job.id} and r.status='완료'`;
+  const recorded=await sql`select input->'openai' metric from agent_runs where job_id=${job.id} and input ? 'openai'`;
+  assert.equal(recorded.length,2);
+  assert.equal(recorded.reduce((n,r)=>n+r.metric.usage.total_tokens,0),140);
+  assert.ok(recorded.every(r=>r.metric.model==="gpt-4.1-mini-snapshot"&&r.metric.usage.input_tokens_details.cached_tokens===15));
+  const {TokenUsage}=await import("../app/token-usage");
+  const {renderToStaticMarkup}=await import("react-dom/server");
+  const html=renderToStaticMarkup(await TokenUsage());
+  assert.ok(html.includes(job.id)&&html.includes("gpt-4.1-mini-snapshot"));
+  assert.doesNotMatch(html,/OPENAI_API_KEY|Evidence fixture/);
   assert.deepEqual(failures,[]);
   assert.equal(done.status,"완료");
   assert.equal(done.error,null);

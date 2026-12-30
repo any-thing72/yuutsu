@@ -140,7 +140,7 @@ export function score(raw: unknown, cfg: Config, hits?: number, trends?: TrendIn
           : "검색 결과 없음 · 비교 불가",
   };
 }
-export async function reserve(run: string, amount: number, budget: number) {
+export async function reserve(run: string, amount: number, budget: number, model?:string) {
   await sql.begin(async (t) => {
     await t`select pg_advisory_xact_lock(3456)`;
     const [month] =
@@ -155,7 +155,7 @@ export async function reserve(run: string, amount: number, budget: number) {
       amount > 0 && Number(r.spent) + amount <= budget,
       "일일 비용 한도 도달 또는 단가 미설정",
     );
-    await t`update agent_runs set cost=${amount} where id=${run}`;
+    await t`update agent_runs set cost=${amount},input=coalesce(input,'{}'::jsonb)||${json(model?{openai:{model,usage:null}}:{})}::text::jsonb where id=${run}`;
   });
 }
 async function generate(
@@ -177,10 +177,12 @@ async function generate(
   );
   const instructions = policy + stagePrompt(stage,extraInstructions) + extraInstructions;
   const price = (i: number, o: number) => (i * rate[0] + o * rate[1]) / 1000000;
+  const format=outputFormat(stage,anchors);
   await reserve(
     run,
     price(Buffer.byteLength(instructions + input) + 1024, cfg.tokens),
     cfg.budget,
+    cfg.model,
   );
   const response = await new OpenAI({
     maxRetries: 0,
@@ -191,11 +193,13 @@ async function generate(
     instructions,
     max_output_tokens: cfg.tokens,
     store: false,
-    text: { format: outputFormat(stage, anchors) },
+    text: { format },
   });
-  if (response.usage)
+  // Record the actual response even when output parsing or validation fails.
+  const openai={model:response.model||cfg.model,usage:response.usage??null};
+  await sql`update agent_runs set input=input||${json({openai})}::text::jsonb,output=${json({raw:response.output_text})}::text::jsonb where id=${run}`;
+  if (response.usage&&Number.isFinite(response.usage.input_tokens)&&Number.isFinite(response.usage.output_tokens))
     await sql`update agent_runs set usage_cost=${price(response.usage.input_tokens, response.usage.output_tokens)},cost=${price(response.usage.input_tokens, response.usage.output_tokens)} where id=${run}`;
-  await sql`update agent_runs set output=${json({ raw: response.output_text })}::text::jsonb where id=${run}`;
   check(response.status === "completed", "AI 응답 미완료 · " + response.status);
   try {
     return JSON.parse(response.output_text);

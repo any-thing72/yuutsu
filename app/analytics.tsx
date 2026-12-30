@@ -1,3 +1,4 @@
+import {TokenUsage} from "./token-usage";
 import { ContentBoard } from "./content-board";
 import { SearchBoard } from "./search-board";
 import { InterestBoard } from "./interest-board";
@@ -128,6 +129,7 @@ export async function Analytics({
   return (
     <>
       <ContentBoard q={q} />
+      <TokenUsage />
       <p>
         네이버 지수는 실제 검색 횟수가 아닙니다. 각 요청의 최댓값이 100이며 서로
         다른 그래프의 높이는 비교할 수 없습니다. 같은 종료일의 기준어 ‘건강’

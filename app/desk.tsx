@@ -590,6 +590,7 @@ export default async function Desk({
     content = (
       <>
         <div className="bar">
+          <Link prefetch={false} href="/admin/analytics#tokens">토큰 사용량</Link>
           <Run range="0-8">전체 실행</Run>
           <Run range="0-1">논문 수집</Run>
           <Run range="2-8">보관 자료로 기사 제작</Run>

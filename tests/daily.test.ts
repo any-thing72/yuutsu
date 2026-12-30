@@ -112,3 +112,74 @@ test("Korean slots skip occupied times and enforce the actual publication cap", 
     /rollback fixtures/,
   );
 });
+
+test("OpenAI usage counts cache once, keeps unknowns and uses distinct articles", async () => {
+  const { tokens, tokenReport } = await import("../lib/token-usage");
+  const { dayAt } = await import("../lib/trend-metrics");
+  const today = "2026-12-30";
+  const call = {
+    id: "one",
+    stage: 5,
+    model: "snapshot",
+    status: "완료",
+    created: new Date(),
+    day: today,
+    article: "article",
+    job: "job",
+    usage: {
+      input_tokens: 80,
+      input_tokens_details: { cached_tokens: 40 },
+      output_tokens: 20,
+      total_tokens: 100,
+    },
+  };
+  const r = tokenReport(
+    [
+      call,
+      { ...call, id: "retry", status: "실패" },
+      {
+        ...call,
+        id: "2",
+        model: "other",
+        article: "two",
+        day: dayAt(today, -6),
+        stage: 8,
+      },
+      {
+        ...call,
+        id: "3",
+        article: "three",
+        day: dayAt(today, -7),
+        usage: null,
+      },
+      { ...call, id: "4", article: null, day: dayAt(today, -29) },
+      { ...call, id: "5", day: dayAt(today, -30) },
+    ],
+    today,
+  );
+  assert.deepEqual(
+    r.periods.map((x) => x.total),
+    [200, 300, 400],
+  );
+  assert.deepEqual(
+    r.periods.map((x) => x.calls),
+    [2, 3, 5],
+  );
+  assert.equal(r.periods[2].missing, 1);
+  assert.equal(r.periods[2].input, 320);
+  assert.equal(r.periods[2].cached, 160);
+  assert.equal(r.agents[0].average, 100);
+  assert.equal(r.models.length, 2);
+  assert.equal(r.articleAverage, 150);
+  assert.equal(r.incomplete, 1);
+  assert.equal(tokens(null).total, null);
+  assert.equal(tokens({ input_tokens: 0 }).cached, null);
+  assert.equal(
+    tokens({ input_tokens_details: { cached_tokens: 0 } }).cached,
+    0,
+  );
+  assert.equal(
+    tokenReport([{ ...call, usage: null }], today).periods[0].total,
+    null,
+  );
+});
