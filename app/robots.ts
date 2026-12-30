@@ -1,3 +1,4 @@
+import { siteOrigin } from "../lib/site";
 import { sql } from "../lib/db";
 export const dynamic = "force-dynamic";
 export default async function robots() {
@@ -5,6 +6,7 @@ export default async function robots() {
     ? await sql`select * from site_options`
     : [];
   return {
+    sitemap: options?.crawl === false ? undefined : siteOrigin + "/sitemap.xml",
     rules: [
       {
         userAgent: "*",
