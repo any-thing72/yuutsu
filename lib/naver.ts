@@ -1,3 +1,4 @@
+import {channelQuota} from "./daily-edition";
 import { json, Tx } from "./db";
 import { check, snapshot, enqueue, revoke } from "./editor";
 import { Article } from "./model";
@@ -144,6 +145,7 @@ export async function naverAction(
     );
     await t`update channel_posts set external_url=${url},posted_at=${posted},failure=null where article_id=${id} and channel='naver'`;
   } else if (op === "naverPlan") {
+    if(get("planned"))await channelQuota(t,"naver",date("planned"),id);
     await t`update channel_posts set planned_at=${get("planned") ? date("planned") : null},failure=${get("failure") || null} where article_id=${id} and channel='naver'`;
   } else throw Error("작업을 확인하세요.");
 }

@@ -1,3 +1,4 @@
+import {gaSettings} from "../lib/ga-settings";
 import { Measurement } from "./measurement";
 import { siteOrigin } from "../lib/site";
 import "@fontsource/noto-sans-kr/400.css";
@@ -18,7 +19,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
       <body>
-        {process.env.GA4_MEASUREMENT_ID && <Measurement />}
+        {!gaSettings().reason && <Measurement />}
         {children}
       </body>
     </html>

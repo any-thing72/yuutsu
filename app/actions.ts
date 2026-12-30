@@ -1,4 +1,5 @@
 "use server";
+import {timesSchema} from "../lib/daily-edition";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -26,7 +27,10 @@ const config = z.object({
   hours: positive,
   limit: positive.max(30),
   tokens: positive.max(16000),
-  daily: positive,
+  daily: positive.max(3),
+  publishTimes:timesSchema,
+  naverDaily:z.coerce.number().int().min(0),
+  xDaily:z.coerce.number().int().min(0),
   budget: z.coerce.number().nonnegative(),
   threshold: positive.max(100),
   weights: z
@@ -57,7 +61,8 @@ export async function persistSettings(channel: "desk" | "x", f: FormData) {
           weights:
             "배점은 양수 5개를 쉼표로 구분하고 합계가 100이 되도록 입력하세요.",
           limit: "회당 수집 수는 1~30 사이의 정수로 입력하세요.",
-          daily: "하루 최대 기사 수는 1 이상의 정수로 입력하세요.",
+          daily: "기사 수는 1~3 사이의 정수로 입력하세요.",
+          publishTimes:"한국 시간 HH:MM을 쉼표로 구분해 중복 없이 입력하세요.",
           hours: "수집 간격은 1시간 이상의 정수로 입력하세요.",
           tokens: "출력 토큰은 1~16,000 사이의 정수로 입력하세요.",
           budget: "일일 한도는 0 이상의 숫자로 입력하세요.",
@@ -152,10 +157,10 @@ export async function act(f: FormData) {
         await command(
           id,
           v,
-          op,
+          op==="slot"?"publish":op,
           actor,
           field("value"),
-          field("due"),
+          op==="slot"?"slot":field("due"),
           z.enum(["web", "x"]).parse(field("channel") || "web"),
         );
     }

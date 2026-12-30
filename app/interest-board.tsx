@@ -4,26 +4,26 @@ import { dayAt } from "../lib/trend-metrics";
 import { sql } from "../lib/db";
 
 type Board = ReturnType<typeof interest>;
-function Ranking({ board, side }: { board: Board; side: "naver" | "ga4" }) {
+function Ranking({ board, side }: { board: Board; side: "naver" | "readers" }) {
   const search = side === "naver",
-    date = search ? board.latest : board.gaDay;
+    date = search ? board.latest : board.readerDay;
   const list = board[side];
   return (
     <section style={{ minWidth: 0, margin: 0 }}>
       <h2 style={{ marginTop: 0 }}>
-        {search ? "네이버 검색" : "우울 톺아보기 독자"} 관심 주제 TOP 10
+        {search ? "네이버 검색" : "자체 독자"} 관심 주제 TOP 10
       </h2>
       <small>
         {date
           ? dayAt(date, -board.period) + " ~ " + dayAt(date, -1)
           : "수집 대기"}{" "}
-        · {search ? "기준어 대비 배수" : "GA4 조회 · 참여 시간"}
+        · {search ? "기준어 대비 배수" : "자체 조회와 활성 시간"}
       </small>
       {!list.length && (
         <p>
           {search
             ? "같은 기간에 비교 가능한 네이버 자료가 없습니다."
-            : "GA4 일별 기사 조회와 참여 자료가 필요합니다."}
+            : "자체 일별 기사 조회와 활성 시간 자료가 필요합니다."}
         </p>
       )}
       <ol style={{ padding: 0, listStyle: "none" }}>
@@ -108,14 +108,14 @@ export async function InterestBoard({ board }: { board: Board }) {
         }}
       >
         <Ranking board={board} side="naver" />
-        <Ranking board={board} side="ga4" />
+        <Ranking board={board} side="readers" />
       </div>
       <p>
         <small>
           활성 그룹 내 순위입니다. ▲는 직전 {board.period}일보다 상승, ▼는 하락,
-          — 는 비교 불가입니다. 공동 순위는 같은 숫자로 표시합니다. GA4 점수는
-          조회 수에 참여 시간(분)을 조회 수 한도까지 더합니다. 기사 한 편이 여러
-          그룹에 포함될 수 있습니다.
+          — 는 비교 불가입니다. 공동 순위는 같은 숫자로 표시합니다. 자체 관심
+          점수는 조회 수에 참여 시간(분)을 조회 수 한도까지 더합니다. 기사 한
+          편이 여러 그룹에 포함될 수 있습니다.
         </small>
       </p>
       <p>
@@ -136,7 +136,7 @@ export async function InterestBoard({ board }: { board: Board }) {
         <p>
           <b>기존 독자 수요</b> ·{" "}
           {board.retention.map((x) => x.name).join(" · ") ||
-            "GA4 관심 자료 대기"}
+            "자체 관심 자료 대기"}
         </p>
         {plan ? (
           <>

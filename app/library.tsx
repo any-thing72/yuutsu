@@ -88,6 +88,12 @@ export async function Library({
           <h2>북마크</h2>
           {saved.length ? list(saved) : "저장한 기사가 없습니다."}
         </section>
+        <details><summary>회원 탈퇴</summary>
+        <form action={readerAction} className="stack">
+          <label>현재 비밀번호<input name="password" type="password" autoComplete="current-password" required /></label>
+          <label><input type="checkbox" required name="confirm" value="delete" /> 계정, 읽기 기록, 북마크와 회원 분석을 삭제합니다. 되돌릴 수 없습니다.</label>
+          <button name="op" value="close">회원 탈퇴 및 삭제</button>
+        </form></details>
       </div>
     );
   }
@@ -134,7 +140,7 @@ export async function Library({
       <h1>{r.title}</h1>
       {!concepts && (
         <>
-          <Count id={r.id} />
+          <Count id={r.id} content />
           <small>
             전체{" "}
             {links.reduce((total, l) => {

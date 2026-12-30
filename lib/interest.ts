@@ -84,14 +84,14 @@ function rank(entries: Entry[]) {
     })
     .slice(0, 10);
 }
-function gaScore(a: Activity) {
+function readerScore(a: Activity) {
   return a.views + Math.min(a.views, a.seconds / 60);
 }
 export function interest(
   groups: Topic[],
   n: Period,
   today: string,
-  gaDay: string | undefined,
+  readerDay: string | undefined,
 ) {
   const active = groups.filter((g) => g.enabled);
   const field = n === 7 ? "week" : n === 30 ? "month" : "quarter";
@@ -121,29 +121,29 @@ export function interest(
       });
     }
     const a = g.actual.windows?.[n];
-    if (a && gaDay && shared.articles)
+    if (a && readerDay && shared.articles)
       read.push({
         ...shared,
-        score: gaScore(a.current),
-        before: gaScore(a.previous),
+        score: readerScore(a.current),
+        before: readerScore(a.previous),
         activity: a.current,
       });
   }
   const naver = rank(search),
-    ga4 = rank(read);
+    readers = rank(read);
   const comparable =
-    !!latest && latest === gaDay && naver.length > 0 && ga4.length > 0;
+    !!latest && latest === readerDay && naver.length > 0 && readers.length > 0;
   function label(name: string) {
     if (!comparable || !search.some((s) => s.name === name)) return "비교 보류";
     const left = naver.find((x) => x.name === name),
-      right = ga4.find((x) => x.name === name);
+      right = readers.find((x) => x.name === name);
     if (left && right) return "공통 관심";
     return left ? "네이버 상위" : "자체 독자 상위";
   }
   const rows = (list: ReturnType<typeof rank>) =>
     list.map((x) => {
       const l = naver.find((y) => y.name === x.name),
-        r = ga4.find((y) => y.name === x.name);
+        r = readers.find((y) => y.name === x.name);
       return {
         ...x,
         label: label(x.name),
@@ -151,7 +151,7 @@ export function interest(
       };
     });
   const left = rows(naver),
-    right = rows(ga4);
+    right = rows(readers);
   const acquisition = [...left]
     .sort(
       (a, b) =>
@@ -170,10 +170,10 @@ export function interest(
   return {
     period: n,
     latest,
-    gaDay,
+    readerDay,
     comparable,
     naver: left,
-    ga4: right,
+    readers: right,
     acquisition,
     retention,
   };

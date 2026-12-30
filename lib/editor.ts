@@ -1,3 +1,4 @@
+import {webTime,channelQuota} from "./daily-edition";
 import { z } from "zod";
 import { review, uniqueX, needsFact } from "./x-policy";
 import twitter from "twitter-text";
@@ -122,6 +123,11 @@ export async function release(t: Tx, id: string, version: number) {
       ).length,
     "현재 버전의 승인이 필요합니다.",
   );
+  const [verifiedFact]=await t`select result from fact_checks where article_id=${id} and version=${version} order by created desc limit 1`;
+  if(verifiedFact?.result.pass!==true){
+    const manual=await t`select 1 from editorial_approvals where article_id=${id} and version=${version} and revoked is null and channel='web' and snapshot->>'reviewMode'='manual'`;
+    check(!verifiedFact&&manual.length&&await manualEligible(t,id,version,"수동 검토"),"현재 버전의 검증이 필요합니다.");
+  }
   const article = await snapshot(t, id);
   const [published] =
     await t`insert into published(id,data) values(${id},${json(article)}::text::jsonb) returning paid`;
@@ -195,6 +201,7 @@ export async function manualEligible(
   status: string,
 ) {
   if (v < 2) return false;
+  if((await t`select 1 from articles a join topics t on t.id=a.topic_id where a.id=${id} and t.data ? 'edition'`).length)return false;
   const [last]=await t`select result from fact_checks where article_id=${id} order by version desc,created desc limit 1`;
   if(last?.result.pass===false)return false;
   if (status === "수동 검토") return true;
@@ -314,7 +321,8 @@ export async function command(
         ).length,
         "별도 승인이 필요합니다.",
       );
-      const when = due ? new Date(due + ":00+09:00") : new Date();
+      const when = channel==="web"?await webTime(t,due):due ? new Date(due + ":00+09:00") : new Date();
+      if(channel==="x")await channelQuota(t,"x",when,id);
       const now = channel === "web" && !due;
       await t`insert into publication_jobs(article_id,version,channel,due,status) values(${id},${v},${channel},${when},${now ? "발행" : "예약"})`;
       if (now) await release(t, id, v);

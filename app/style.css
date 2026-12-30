@@ -753,3 +753,14 @@ article a.row:hover {
   footer.reader-footer { margin-top: 56px; }
   .footer-links { column-gap: 16px; }
 }
+.own-metrics { min-width: 0; max-width:100%; }
+.own-metrics .bar {flex-wrap:wrap; gap:12px}
+.own-metrics a {text-decoration:underline}
+.metric-grid,.metric-trends {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:12px;margin:18px 0}
+.metric-grid>div,.metric-trends figure {background:#f1f5f1;padding:14px;border-radius:8px;margin:0}
+.metric-grid strong {font-size:23px;display:block}
+.metric-table {overflow:auto;max-height:480px;margin:14px 0}
+.metric-table th,.metric-table td {white-space:nowrap;padding:9px;text-align:right}
+.metric-table th:first-child {white-space:normal;min-width:180px;text-align:left}
+.metric-table thead th {position:sticky;top:0;background:#eef3ef}
+.own-metrics summary {cursor:pointer;padding:8px 0}

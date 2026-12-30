@@ -1,4 +1,4 @@
-import { optedOut } from "./lib/visitor";
+import { optedOut,googleAllowed } from "./lib/visitor";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "./lib/db";
 import { createHash } from "node:crypto";
@@ -24,7 +24,7 @@ export async function proxy(req: NextRequest) {
   response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("Referrer-Policy", "same-origin");
   if (
-    optedOut(req.headers.get("cookie") || "") &&
+    (optedOut(req.headers.get("cookie") || "") || !googleAllowed(req.headers.get("cookie")||"")) &&
     !/^\/(admin|api)(\/|$)/.test(req.nextUrl.pathname)
   ) {
     response.headers.set(

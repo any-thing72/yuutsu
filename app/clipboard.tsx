@@ -1,15 +1,6 @@
 "use client";
-import { optedOut } from "../lib/visitor";
-import { useEffect, useState } from "react";
-export function Count({ id }: { id: string }) {
-  useEffect(() => {
-    if (!id.startsWith("reading-") && !optedOut(document.cookie))
-      fetch("/api/audience/" + id, { method: "POST", keepalive: true }).catch(
-        () => {},
-      );
-  }, [id]);
-  return null;
-}
+import {useState} from "react";
+export {Count} from "./count";
 export function Clip({
   label,
   text,

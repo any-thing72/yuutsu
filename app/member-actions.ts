@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
-import { account, member, note } from "../lib/members";
+import { account, member, note, closeAccount } from "../lib/members";
 import { sql } from "../lib/db";
 export async function readerAction(f: FormData) {
   const get = (k: string) => String(f.get(k) || "");
@@ -18,6 +18,7 @@ export async function readerAction(f: FormData) {
     } else {
       const uid = await member();
       if (!uid) throw Error("로그인하세요.");
+      if(op==="close"&&get("confirm")==="delete")await closeAccount(uid,get("password"));
       if (["cancel", "recheck"].includes(op)) throw Error("결제 중지");
       if (op === "delete")
         await sql`delete from reading_history where user_id=${uid} and article=${id}`;

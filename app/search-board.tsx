@@ -126,7 +126,7 @@ export async function SearchBoard({ n }: { n: Period }) {
         {table(queries)}
       </details>
       <details>
-        <summary>기사별 Google 검색 유입과 GA4 전체 유입 비교</summary>
+        <summary>기사별 Google 검색 유입과 과거 GA4 기사 집계 비교</summary>
         <p>
           GA4{" "}
           {ga

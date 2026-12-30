@@ -1,3 +1,4 @@
+import { memberCookie } from "./visitor";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -34,6 +35,7 @@ export async function account(op: string, email: string, password: string) {
     if (local && key)
       await sql`delete from reader_sessions where token=${digest(key)}`;
     jar.delete("reader");
+    jar.delete(memberCookie);
     return;
   }
   check(
@@ -114,5 +116,54 @@ export async function relatedCards(id: string, category: string) {
     case when not p.paid then left(p.data->'blocks'->0->>'text',90) end summary,
     case when not p.paid then (select greatest(1,ceil(sum(length(b->>'text'))/460.0)) from jsonb_array_elements(p.data->'blocks') b) end minutes
     from published p where p.published_at<=now() and p.id<>${id}
-    order by (p.data->>'category'=${category}) desc, p.published_at desc limit 3`;
+    order by exists(select 1 from article_concepts l join article_concepts r using(concept) join concepts c on c.id=l.concept where l.article=${id} and r.article=p.id and c.approved) desc,
+    exists(select 1 from collection_articles l join collection_articles r using(collection) join editorial_collections c on c.id=l.collection where l.article=${id} and r.article=p.id and c.approved) desc,
+    (p.data->>'category'=${category}) desc, p.published_at desc limit 3`;
+}
+
+export async function closeAccount(uid: string, password: string) {
+  check(
+    password.length >= 10 &&
+      password.length <= 256 &&
+      uid !== process.env.ADMIN_USER_ID,
+    "계정 확인 필요",
+  );
+  const [p] = await sql`select email,local_hash from profiles where id=${uid}`;
+  check(p, "계정 확인 필요");
+  if (local) {
+    const [salt, hash] = p.local_hash.split(".");
+    check(
+      timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(hash, "hex")),
+      "인증 실패",
+    );
+  } else {
+    const { data, error } = await auth().signInWithPassword({
+      email: p.email,
+      password,
+    });
+    check(!error && data.user?.id === uid, "인증 실패");
+  }
+  await sql.begin(async (t) => {
+    await t`select id from profiles where id=${uid} for update`;
+    // Do not destroy financial records. Existing FKs also reject affected profiles.
+    const [billing] =
+      await t`select 1 from orders where user_id=${uid} union all select 1 from subscriptions where user_id=${uid} union all select 1 from entitlements where user_id=${uid} limit 1`;
+    check(!billing, "결제 이력 검토 필요");
+    await t`delete from reader_sessions where user_id=${uid}`;
+    await t`delete from reading_history where user_id=${uid}`;
+    await t`delete from bookmarks where user_id=${uid}`;
+    await t`delete from profiles where id=${uid}`;
+    if (!local) {
+      const admin = createClient(
+        process.env.SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!,
+        { auth: { persistSession: false, autoRefreshToken: false } },
+      );
+      const { error } = await admin.auth.admin.deleteUser(uid);
+      check(!error, "인증 계정 삭제 실패");
+    }
+  });
+  const jar = await cookies();
+  jar.delete("reader");
+  jar.delete(memberCookie);
 }

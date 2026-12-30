@@ -46,6 +46,12 @@ try {
           readFileSync("supabase/migrations/202609070001_x_oauth.sql", "utf8"),
         )
         .simple();
+    if (!(await t`select to_regclass('public.trend_settings') ready`)[0].ready)
+      await t.unsafe(readFileSync("supabase/migrations/202609090001_search_trends.sql","utf8")).simple();
+    if (!(await t`select to_regclass('public.member_analytics') ready`)[0].ready)
+      await t.unsafe(readFileSync("supabase/migrations/202609100001_reader_privacy.sql","utf8")).simple();
+    for(const name of ["202609110001_content_metrics","202609120001_daily_edition"])
+      await t.unsafe(readFileSync("supabase/migrations/"+name+".sql","utf8")).simple();
   });
   console.log((await db`select count(*) from articles`)[0]);
 } finally {

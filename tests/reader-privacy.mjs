@@ -127,43 +127,58 @@ try {
       },
     );
     if (process.env.TEST_GA) {
+      await open("/?q=private-input#secret");
+      await page.waitForTimeout(400);
+      assert.equal(scripts.length, 0);
+      assert.ok(
+        !(await context.cookies()).some((c) => c.name.startsWith("_ga")),
+      );
+      await open("/privacy");
+      await page.check("[name=google]");
+      await page.check("[name=transfer]");
+      await page.click("button[value=googleOn]");
+      await page.waitForURL("**/privacy?result=googleOn#settings");
       await page.goto(
-        base + path + "?q=private-input&email=secret#private-fragment",
+        base + "/?q=private-input&email=secret#private-fragment",
         { referer: "https://search.naver.com/search?q=private-input" },
       );
       await page.waitForSelector("iframe[src='/api/measurement']", {
         state: "attached",
       });
-      await page
-        .waitForResponse((r) => r.url().includes("/g/collect"), {
-          timeout: 2000,
-        })
-        .catch(() => {});
+      await page.waitForTimeout(400);
       await footer.locator('a[href="/about#intro"]').click();
       await page.waitForURL("**/about#intro");
       await footer.locator('a[href="/about#principles"]').click();
       await page.waitForURL("**/about#principles");
-      await page.waitForTimeout(300);
-      assert.deepEqual(scripts, [
-        "https://www.googletagmanager.com/gtag/js?id=G-0000000000",
-      ]);
+      await page.waitForTimeout(500);
+      await open(path);
+      await open("/search?q=private-input");
+      assert.equal(scripts.length, 2);
       assert.deepEqual(
         events.map((e) => [e[1], e[2].page_location]),
         [
-          ["page_view", base + path],
-          ["page_view", base + "/about"],
+          ["page_view", base + "/"],
+          ["page_view", base + "/"],
         ],
       );
-      assert.equal(events[0][2].page_title, "Article");
-      assert.equal(events[0][2].page_referrer, "https://naver.com/");
-      assert.doesNotMatch(JSON.stringify(events), /private|secret|테스트|@/);
-      await open("/search?q=private-input");
-      assert.equal(
-        await page.locator('iframe[src="/api/measurement"]').count(),
-        0,
+      assert.equal(events[0][2].page_title, "Reader");
+      assert.equal(events[0][2].page_referrer, "");
+      assert.doesNotMatch(
+        JSON.stringify(events),
+        /private|secret|테스트|@|article/,
       );
+      await context.addCookies([{ name: "_ga", value: "test", url: base }]);
+      await open("/privacy");
+      await page.click("button[value=googleOff]");
+      await page.waitForURL("**/privacy?result=googleOff#settings");
+      assert.ok(
+        !(await context.cookies()).some((c) => c.name.startsWith("_ga")),
+      );
+      await open("/");
+      await page.waitForTimeout(300);
+      assert.equal(scripts.length, 2);
       console.log(
-        "PASS simulated GA4 transport · article, SPA, duplicate anchor, sanitized source, excluded search",
+        "PASS simulated GA4 · no default load, consent, SPA, sanitized, excluded article/search, withdrawal",
       );
     }
   }
@@ -269,7 +284,8 @@ try {
     const email = randomUUID() + "@example.org";
     await open("/account");
     await page.fill("[name=email]", email);
-    await page.fill("[name=password]", randomUUID());
+    const password = randomUUID();
+    await page.fill("[name=password]", password);
     await page.locator("button[value=join]").click();
     await page.locator("button[value=logout]").waitFor();
     const stats = async () =>
@@ -280,7 +296,11 @@ try {
       const before = await counts();
       await Promise.all([
         page.waitForResponse(
-          (r) => r.url().includes("/api/audience/") && r.status() === 204,
+          (r) =>
+            r.url().includes("/api/audience/") &&
+            r.request().postDataJSON()?.id === id &&
+            r.request().postDataJSON()?.event === "view" &&
+            r.status() === 204,
         ),
         open(path),
       ]);
@@ -292,16 +312,54 @@ try {
     await page.check("[name=agree]");
     await op("consent");
     await visit();
+    await page.waitForTimeout(400);
     assert.equal(Number((await stats()).views), 1);
     await open("/privacy");
     await op("deny");
+    const old = await counts();
     await open(path);
+    await page.waitForTimeout(750);
+    assert.equal(await counts(), old);
+    assert.equal(Number((await stats()).views), 2);
     await open("/privacy");
-    assert.equal(Number((await stats()).views), 1);
     await op("erase");
     assert.equal(Number((await stats()).views), 0);
     await op("withdraw");
     assert.equal(await stats(), undefined);
+    await page.check("[name=agree]");
+    await op("consent");
+    await op("all");
+    assert.equal(await stats(), undefined);
+    const [{ id: uid }] =
+      await db`select id from profiles where email=${email}`;
+    const checkpoint = attempts.length;
+    await open(path);
+    await page.waitForTimeout(900);
+    await page.click('button[value="save"]');
+    await page.waitForSelector('button[value="remove"]');
+    await page.waitForTimeout(500);
+    assert.equal(
+      (await db`select 1 from bookmarks where user_id=${uid}`).length,
+      1,
+    );
+    assert.equal(
+      (await db`select 1 from reading_history where user_id=${uid}`).length,
+      1,
+    );
+    assert.equal(attempts.length, checkpoint);
+    await open("/account");
+    await page.getByText("회원 탈퇴", { exact: true }).click();
+    await page.fill("[name=password]", password);
+    await page.check("[name=confirm]");
+    await page.click("button[value=close]");
+    await page.waitForSelector("button[value=login]");
+    assert.equal(
+      (
+        await db`select 1 from profiles where id=${uid} union all select 1 from bookmarks where user_id=${uid} union all select 1 from reading_history where user_id=${uid} union all select 1 from member_analytics where user_id=${uid}`
+      ).length,
+      0,
+    );
+    console.log("PASS deny all, library independence and account deletion");
     console.log(
       "PASS local member opt-in, counting, opt-out, erasure, withdrawal",
     );

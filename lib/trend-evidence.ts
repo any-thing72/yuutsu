@@ -20,7 +20,7 @@ export async function dashboardData(withChart = true) {
   ]);
   return {
     sources: ctx.snapshots,
-    gaDay: ctx.gaDay,
+    readerDay: ctx.readerDay,
     searchEnd: ctx.end,
     groups: groups.map((g) => ({ ...g, actual: audience(g, ctx) })),
   };
@@ -37,10 +37,11 @@ export function demand(m: Metrics, a: Observed["actual"], research: boolean) {
       change.length
     : 0;
   const level = relative / (1 + relative);
-  const engagement = a.ga ? Math.min(1, a.seconds / a.ga / 60) : 0;
+  const engagement =
+    a.views >= 20 ? Math.min(1, a.ownSeconds / a.views / 60) : 0;
   const interest = Math.min(
     1,
-    Math.log1p(Math.max(a.views, a.ga ?? 0) + (a.clicks ?? 0)) / Math.log(101),
+    Math.log1p(a.views + (a.clicks ?? 0)) / Math.log(101),
   );
   const score =
     30 * level +
@@ -72,7 +73,7 @@ export async function trendInput(
       await refreshTrends(false, stage === 2 ? titles : [question]).catch(
         () => undefined,
       );
-    const { groups, gaDay, searchEnd } = await dashboardData(false);
+    const { groups, readerDay, searchEnd } = await dashboardData(false);
     const entries = groups
       .flatMap((g) => {
         if (
@@ -98,6 +99,7 @@ export async function trendInput(
               articles: g.actual.articles,
               ga: g.actual.ga,
               views: g.actual.views,
+              ownSeconds: g.actual.ownSeconds,
               seconds: g.actual.seconds,
               clicks: g.actual.clicks,
             },
@@ -114,7 +116,7 @@ export async function trendInput(
     const comparisons =
       stage === 2 && cfg.weight
         ? periods.flatMap((n) => {
-            const board = interest(groups, n, koreaDay(), gaDay);
+            const board = interest(groups, n, koreaDay(), readerDay);
             if (!board.comparable) return [];
             const compact = (rows: typeof board.naver) =>
               rows.map(({ name, position, change, label, articles }) => ({
@@ -129,7 +131,7 @@ export async function trendInput(
                 days: n,
                 end: dayAt(board.latest!, -1),
                 naver: compact(board.naver),
-                ga4: compact(board.ga4),
+                readers: compact(board.readers),
                 acquisition: board.acquisition.map((x) => x.name),
                 retention: board.retention.map((x) => x.name),
               },

@@ -48,10 +48,12 @@ try {
     .simple();
   await test.unsafe(readFileSync("supabase/migrations/202609090001_search_trends.sql", "utf8")).simple();
   await test.unsafe(readFileSync("supabase/migrations/202609100001_reader_privacy.sql", "utf8")).simple();
+  await test.unsafe(readFileSync("supabase/migrations/202609110001_content_metrics.sql","utf8")).simple();
+  await test.unsafe(readFileSync("supabase/migrations/202609120001_daily_edition.sql","utf8")).simple();
   await test.end();
   const r = spawnSync(
     process.execPath,
-    ["--import", "tsx", "--test", "--test-concurrency=1", "tests/pipeline.test.ts", "tests/trends.test.ts"],
+    ["--import", "tsx", "--test", "--test-concurrency=1", "tests/daily.test.ts", "tests/pipeline.test.ts", "tests/trends.test.ts"],
     {
       stdio: "inherit",
       env: {

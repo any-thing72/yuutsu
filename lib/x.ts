@@ -1,3 +1,4 @@
+import {channelQuota} from "./daily-edition";
 import { sql, json, Tx } from "./db";
 import { check, enqueue } from "./editor";
 import { types, review, similar, needsFact, uniqueX, voiceExamples } from "./x-policy";
@@ -239,6 +240,7 @@ on conflict(id) do update set kind=excluded.kind,body=excluded.body,subject=excl
         await currentX(t, p);
         const when = new Date(get("due") + ":00+09:00");
         check(Number.isFinite(when.getTime()), "발행 시각을 지정하세요.");
+        await channelQuota(t,"x",when,id);
         await t`update x_posts set state='예약',due=${when},failure=null,updated=now() where id=${id}`;
       }
     }

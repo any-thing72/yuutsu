@@ -1,3 +1,4 @@
+import { pageId } from "./visitor";
 import { searchReport } from "./search-console";
 import { aggregateDays, type ActivityDay } from "./interest";
 // Optional, read-only daily imports. Store aggregates only, never OAuth responses.
@@ -93,9 +94,12 @@ export async function importAudience() {
     const daily: ActivityDay[] = [];
 
     for (const r of rows) {
-      const id = /^\/article\/([0-9a-f-]{36})\/?$/.exec(
-        r.dimensionValues[0].value,
-      )?.[1];
+      const id =
+        r.dimensionValues[0].value === "/"
+          ? pageId(0)
+          : /^\/article\/([0-9a-f-]{36})\/?$/.exec(
+              r.dimensionValues[0].value,
+            )?.[1];
       if (id)
         daily.push({
           date: r.dimensionValues[1].value.replace(
@@ -125,7 +129,10 @@ export async function importAudience() {
           dimensionFilter: {
             filter: {
               fieldName: "pagePath",
-              stringFilter: { matchType: "BEGINS_WITH", value: "/article/" },
+              stringFilter: {
+                matchType: "FULL_REGEXP",
+                value: "/|/article/[0-9a-f-]{36}/?",
+              },
             },
           },
           metrics: [

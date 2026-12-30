@@ -1,7 +1,12 @@
+import { gaSettings } from "../../../lib/ga-settings";
 import { NextRequest, NextResponse } from "next/server";
 import { member } from "../../../lib/members";
 import { sql } from "../../../lib/db";
-import { visitorCookie } from "../../../lib/visitor";
+import {
+  googleCookie,
+  memberCookie,
+  visitorCookie,
+} from "../../../lib/visitor";
 
 export async function POST(req: NextRequest) {
   const origin = req.headers.get("origin");
@@ -21,34 +26,59 @@ export async function POST(req: NextRequest) {
         "Cache-Control": "private, no-store",
       },
     });
-  if (op === "allow" || op === "deny") {
-    // A full document navigation also updates the opt-out CSP.
-    const res = back(op);
-    const options = {
-      path: "/",
-      sameSite: "lax" as const,
-      secure: req.nextUrl.protocol === "https:",
-    };
-    res.cookies.set(visitorCookie, op === "deny" ? "off" : "on", {
-      ...options,
-      maxAge: 365 * 86400,
-    });
-    if (op === "deny") {
-      for (const { name } of req.cookies.getAll()) {
-        if (/^_ga(?:_[A-Za-z0-9]+)?$/.test(name))
-          res.cookies.set(name, "", { ...options, maxAge: 0 });
-      }
-    }
-    return res;
+  const res = back(op);
+  const options = {
+    path: "/",
+    sameSite: "lax" as const,
+    secure: req.nextUrl.protocol === "https:",
+    maxAge: 365 * 86400,
+  };
+  const set = (key: string, on: boolean) =>
+    res.cookies.set(key, on ? "on" : "off", options);
+  if (
+    ![
+      "allow",
+      "deny",
+      "all",
+      "googleOn",
+      "googleOff",
+      "consent",
+      "withdraw",
+      "erase",
+    ].includes(op)
+  )
+    return new Response(null, { status: 400 });
+  if (op === "all" || op === "deny" || op === "allow")
+    set(visitorCookie, op === "allow");
+  if (op === "googleOn") {
+    if (
+      gaSettings().reason ||
+      form.get("google") !== "yes" ||
+      form.get("transfer") !== "yes"
+    )
+      return back("unavailable");
+    set(googleCookie, true);
   }
-  const uid = await member();
-  if (!uid) return back("login");
-  if (op === "consent" && form.get("agree") === "yes") {
-    await sql`insert into member_analytics(user_id) values(${uid}) on conflict do nothing`;
-  } else if (op === "withdraw") {
-    await sql`delete from member_analytics where user_id=${uid}`;
-  } else if (op === "erase") {
-    await sql`update member_analytics set views=0, clicks=0 where user_id=${uid}`;
-  } else return new Response(null, { status: 400 });
-  return back(op);
+  if (op === "all" || op === "googleOff") {
+    set(googleCookie, false);
+    for (const { name } of req.cookies.getAll()) {
+      if (/^_ga(?:_[A-Za-z0-9]+)?$/.test(name))
+        res.cookies.set(name, "", { ...options, maxAge: 0 });
+    }
+  }
+  if (["all", "consent", "withdraw", "erase"].includes(op)) {
+    const uid = await member();
+    if (!uid && op !== "all") return back("login");
+    if (op === "all" || op === "withdraw") {
+      set(memberCookie, false);
+      if (uid) await sql`delete from member_analytics where user_id=${uid}`;
+    } else if (op === "consent") {
+      if (form.get("agree") !== "yes")
+        return new Response(null, { status: 400 });
+      await sql`insert into member_analytics(user_id) values(${uid!}) on conflict do nothing`;
+      set(memberCookie, true);
+    } else
+      await sql`update member_analytics set views=0, clicks=0 where user_id=${uid!}`;
+  }
+  return res;
 }

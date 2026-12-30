@@ -23,7 +23,7 @@ const menu: Record<string, string> = {
   topics: "주제 후보",
   concepts: "학술 개념",
   collections: "특집·교양서",
-  analytics: "검색 트렌드 분석",
+  analytics: "방문·검색 트렌드 분석",
   sales: "독자·판매 기록",
   sources: "자료 라이브러리",
   published: "발행된 기사",
@@ -37,7 +37,10 @@ const names: Record<string, string> = {
   interests: "연구 관심 분야",
   query: "영문 검색식",
   limit: "회당 수집 수",
-  daily: "하루 최대 기사 수",
+  daily: "하루 기사 목표와 웹 발행 한도 (1~3편)",
+  publishTimes:"웹 기본 예약 시각 (한국 시간, 쉼표로 구분)",
+  naverDaily:"네이버 하루 수동 발행 계획 한도 (0은 제한 없음)",
+  xDaily:"X 하루 예약 한도 (0은 제한 없음)",
   hours: "수집 간격 (시간)",
   model: "AI 모델",
   tokens: "호출당 출력 토큰",
@@ -213,8 +216,9 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
           ? a.status === "승인"
           : a.status === "발행" && x.results.length < x.posts.length) && (
           <>
+            {channel==="web"&&<button name="op" value="slot">다음 기본 시각에 예약</button>}
             <label>
-              예약 시각 (한국 시간, 비우면 즉시)
+              직접 지정 (한국 시간, 비우면 즉시)
               <input name="due" type="datetime-local" />
             </label>
             <button name="op" value="publish">
@@ -459,7 +463,7 @@ export default async function Desk({
   const n = Math.max(1, Math.min(1000, Math.floor(Number(q.limit)) || 20));
   let content,
     more = false;
-  if (tab === "analytics") content = <Analytics period={q.period} />;
+  if (tab === "analytics") content = <Analytics period={q.period} q={q} />;
   else if (tab === "x") content = <XDesk id={id} q={q} n={n} />;
   else if (["concepts", "collections", "sales"].includes(tab))
     content = <Manage tab={tab} />;
@@ -623,7 +627,7 @@ export default async function Desk({
     );
   } else if (["", "published", "channels"].includes(tab)) {
     const rows =
-      await sql`select a.*,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by updated desc limit ${n}`;
+      await sql`select a.*,(select due from publication_jobs where article_id=a.id and channel='web' and status='예약' limit 1) scheduled,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by updated desc limit ${n}`;
     // Bound the inbox payload to one ready manuscript, even on long lists.
     const current = !tab && rows.find(r => ["검토 대기", "승인", "수동 검토", "수정 요청"].includes(r.status));
     more = rows.length === n;
@@ -649,7 +653,7 @@ export default async function Desk({
           <details className="inbox-review" key={r.id} open={r.status === "승인"}>
             <summary className="row">
               <strong>{r.title}</strong>
-              <span>{r.status} · 여기서 원고 열기</span>
+              <span>{r.scheduled?"예약 · "+when(r.scheduled):r.status} · 여기서 원고 열기</span>
             </summary>
             <InboxReview id={r.id} />
           </details>
@@ -667,7 +671,7 @@ export default async function Desk({
                   웹{" "}
                   {r.published_at
                     ? when(r.published_at)
-                    : reviewStatus(r.status, r.verification)}
+                    : (r.scheduled?"예약 · "+when(r.scheduled):reviewStatus(r.status, r.verification))}
                   <br />
                   네이버 {r.np === "true" ? "유료 " : r.np ? "무료 " : ""}
                   {r.posted_at
@@ -690,7 +694,7 @@ export default async function Desk({
                         : "미작성"}
                 </>
               ) : (
-                reviewStatus(r.status, r.verification) + " " + (r.reason || "")
+                (r.scheduled?"예약 · "+when(r.scheduled):reviewStatus(r.status, r.verification)) + " " + (r.reason || "")
               )}
             </span>
           </Link>

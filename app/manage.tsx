@@ -1,3 +1,4 @@
+import {pages,pageId} from "../lib/visitor";
 import { Pending } from "./pending";
 import { manuscript } from "../lib/package";
 import { PackagePreview } from "./package-preview";
@@ -492,7 +493,7 @@ async function Reports() {
   const reports =
     await sql`select *,to_char(period,'YYYY-MM') as report_month from studio_reports order by period desc`;
   const title = (id: string) =>
-    items.find((i) => i.id === id)?.title ||
+    items.find((i) => i.id === id)?.title || pages[pages.findIndex((_,i)=>pageId(i)===id)] ||
     (id === "all" ? "채널 전체" : "공통 제작");
   const labels = {
     subscribers: "유료 구독자",

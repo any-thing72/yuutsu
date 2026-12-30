@@ -1,3 +1,4 @@
+import { ContentBoard } from "./content-board";
 import { SearchBoard } from "./search-board";
 import { InterestBoard } from "./interest-board";
 import { interest } from "../lib/interest";
@@ -82,7 +83,13 @@ function Chart({
 }
 const time = (x?: Date) =>
   x ? x.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "없음";
-export async function Analytics({ period }: { period?: string }) {
+export async function Analytics({
+  period,
+  q = {},
+}: {
+  period?: string;
+  q?: Record<string, string>;
+}) {
   const [ready] = await sql`select to_regclass('public.trend_settings') ok`;
   if (!ready.ok)
     return <p>검색 트렌드 데이터베이스 마이그레이션이 필요합니다.</p>;
@@ -93,7 +100,7 @@ export async function Analytics({ period }: { period?: string }) {
  (select max(finished) from trend_calls where state='완료') latest from trend_settings`;
   const history =
     await sql`select requested,state from trend_calls order by id desc limit 8`;
-  const { groups, sources, gaDay } = await dashboardData();
+  const { groups, sources, readerDay } = await dashboardData();
   const decisions =
     await sql`select t.question,t.evaluation->'naver' evidence,t.evaluation->>'total' score,t.evaluation->>'accepted' accepted,
  p.published_at, (select sum(views) from audience_daily where target=p.id and day between (p.published_at at time zone 'Asia/Seoul')::date and (p.published_at at time zone 'Asia/Seoul')::date+29) views
@@ -120,6 +127,7 @@ export async function Analytics({ period }: { period?: string }) {
     items.map((g) => g.name).join(" · ") || "확인된 그룹 없음";
   return (
     <>
+      <ContentBoard q={q} />
       <p>
         네이버 지수는 실제 검색 횟수가 아닙니다. 각 요청의 최댓값이 100이며 서로
         다른 그래프의 높이는 비교할 수 없습니다. 같은 종료일의 기준어 ‘건강’
@@ -131,10 +139,10 @@ export async function Analytics({ period }: { period?: string }) {
           groups,
           period === "7" ? 7 : period === "90" ? 90 : 30,
           day,
-          gaDay,
+          readerDay,
         )}
       />
-      <SearchBoard n={period==="7"?7:period==="90"?90:30} />
+      <SearchBoard n={period === "7" ? 7 : period === "90" ? 90 : 30} />
       <section>
         <h2>API 연결 및 수집</h2>
         <p>

@@ -1,5 +1,5 @@
 import type { Report } from "./search-console";
-import { combine, type Windows } from "./interest";
+import { aggregateDays, combine, type Windows } from "./interest";
 import { sql } from "./db";
 import { dayAt, koreaDay } from "./trend-metrics";
 
@@ -81,26 +81,33 @@ export async function context() {
             : [],
         )
     : payload;
+  const today = koreaDay();
+  const days =
+    await sql`select a.target id,a.day::text as date,a.views,a.active_seconds from audience_daily a join published p on p.id=a.target where not p.paid and a.day between ${dayAt(today, -180)} and ${dayAt(today, -1)}`;
+  const own = new Map(
+    aggregateDays(
+      days.map((r) => ({
+        id: r.id,
+        date: r.date,
+        views: Number(r.views),
+        seconds: Number(r.active_seconds),
+      })),
+      today,
+    ).map((a) => [a.id, a]),
+  );
   const articles = await sql`select p.id,p.data->>'title' title,
-  (select string_agg(b->>'text',' ') from jsonb_array_elements(p.data->'blocks') b where b->>'type'='소제목') headings,
-  coalesce(r.views,0)::int as views from published p left join
-  (select target,sum(views) views from audience_daily where day between ${dayAt(koreaDay(), -30)} and ${dayAt(koreaDay(), -1)} group by target) r on r.target=p.id
-  where not p.paid and p.published_at<=now() order by p.published_at desc`;
+  (select string_agg(b->>'text',' ') from jsonb_array_elements(p.data->'blocks') b where b->>'type'='소제목') headings
+  from published p where not p.paid and p.published_at<=now() order by p.published_at desc`;
   const library = articles.map((a) => ({
     text: a.title + " " + (a.headings ?? ""),
-    views: a.views as number,
+    views: own.get(a.id)?.views ?? 0,
+    own: own.get(a.id),
     ga: ga.find((x) => x.id === a.id),
   }));
   return {
     library,
     end: report?.end,
-    gaDay:
-      ga.length && ga.every((a) => a.windows)
-        ? (snapshots
-            .find((x) => x.provider === "ga4")
-            ?.day.toISOString()
-            .slice(0, 10) as string)
-        : undefined,
+    readerDay: own.size ? today : undefined,
     queries,
     snapshots: snapshots.map(
       (x) => x.provider + " " + x.day.toISOString().slice(0, 10),
@@ -120,9 +127,10 @@ export function audience(g: Group, c: Awaited<ReturnType<typeof context>>) {
           impressions
         : null,
     articles: hits.length,
-    windows: c.gaDay
-      ? combine(hits.flatMap((a) => (a.ga?.windows ? [a.ga.windows] : [])))
+    windows: c.readerDay
+      ? combine(hits.flatMap((a) => (a.own?.windows ? [a.own.windows] : [])))
       : null,
+    ownSeconds: hits.reduce((s, a) => s + (a.own?.seconds ?? 0), 0),
     views: hits.reduce((s, a) => s + a.views, 0),
     ga: c.snapshots.some((x) => x.startsWith("ga4"))
       ? hits.reduce((s, a) => s + (a.ga?.views ?? 0), 0)
@@ -161,6 +169,10 @@ export async function discoverGroups(priority: string[] = []) {
     ),
     ...priority.flatMap((x) => discover(x, "현재 검토")),
     ...c.queries.flatMap((x) => discover(x.query, "Search Console")),
+    ...c.library
+      .filter((a) => a.views > 0)
+      .sort((a, b) => b.views - a.views)
+      .flatMap((a) => discover(a.text, "자체 방문")),
     ...c.library
       .filter((x) => x.ga?.views)
       .sort((a, b) => b.ga!.views - a.ga!.views)

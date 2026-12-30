@@ -78,6 +78,8 @@ if (!(await client.query("select to_regclass('public.trend_settings') ready")).r
   await client.query(readFileSync("supabase/migrations/202609090001_search_trends.sql", "utf8"));
 if (!(await client.query("select to_regclass('public.member_analytics') ready")).rows[0].ready)
   await client.query(readFileSync("supabase/migrations/202609100001_reader_privacy.sql", "utf8"));
+await client.query(readFileSync("supabase/migrations/202609110001_content_metrics.sql","utf8"));
+await client.query(readFileSync("supabase/migrations/202609120001_daily_edition.sql","utf8"));
 await client.end();
 if (!existsSync(".env.local"))
   writeFileSync(

@@ -298,6 +298,7 @@ test("selection job stores matching demand in the topic evaluation and agent inp
     day,
   );
   await sql`update analytics_snapshots set payload=${JSON.stringify(ga)}::text::jsonb where provider='ga4'`;
+  await sql`insert into audience_daily(target,day,views,active_seconds,timed) values(${articleId},${end},45,450,40)`;
   const proposal = {
     interestPlans: [
       {
@@ -413,10 +414,10 @@ test("TOP 10 uses the same groups, separates periods and withholds incomparable 
   });
   const board = interest(groups, 7, day, day);
   assert.equal(board.naver.length, 10);
-  assert.equal(board.ga4.length, 10);
+  assert.equal(board.readers.length, 10);
   assert.equal(board.naver[0].change, 11);
   assert.equal(board.naver[0].label, "네이버 상위");
-  assert.equal(board.ga4[0].label, "자체 독자 상위");
+  assert.equal(board.readers[0].label, "자체 독자 상위");
   assert.equal(board.naver[3].label, "공통 관심");
   assert.equal(board.acquisition[0].articles, 0);
   assert.equal(board.retention[0].name, "주제11");
@@ -426,7 +427,7 @@ test("TOP 10 uses the same groups, separates periods and withholds incomparable 
   const missing = interest(groups, 7, day, day);
   assert.equal(missing.naver[0].change, null);
   assert.equal(missing.naver[0].name, "주제1");
-  assert.equal(interest(groups, 30, day, undefined).ga4.length, 0);
+  assert.equal(interest(groups, 30, day, undefined).readers.length, 0);
 });
 
 test("Search Console aggregates observed pairs only, without parameters or visitor identifiers", async () => {

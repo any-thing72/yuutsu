@@ -64,10 +64,10 @@ try {
     if (
       draft &&
       (
-        await sql`select 1 from articles where id is distinct from ${replacement} and id in (select article_id from article_versions where version=1 and created>=date_trunc('day',now(),'Asia/Seoul')) limit 1`
+        await sql`select count(*) from article_versions v where version=1 and article_id is distinct from ${replacement} and not exists(select from content_access_policies c where c.article=v.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul') having count(*)>=${cfg.daily}`
       ).length
     )
-      throw Error("오늘 생성된 기사가 있습니다.");
+      throw Error("오늘 신규 기사 한도에 도달했습니다.");
     const [target] = verify
       ? await sql`select id,version from articles where id=${process.env.ARTICLE_ID || ""}::uuid and status='검증 중'`
       : [];

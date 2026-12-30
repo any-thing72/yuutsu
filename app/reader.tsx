@@ -1,3 +1,5 @@
+import {cookies} from "next/headers";
+import {pageId,sections} from "../lib/visitor";
 import {ResearchPlot} from "./research-plot";
 import { Privacy } from "./privacy";
 import { siteOrigin } from "../lib/site";
@@ -285,7 +287,8 @@ export default async function Reader({
           </Link>
         </div>
       </header>
-      <main className="wrap">
+      <main className="wrap" data-editor={(await cookies()).has("editor")?"yes":undefined}>
+        {(!id || page==="concepts") && sections.includes(page||"") && <Count id={pageId(sections.indexOf(page||""))} />}
         {extra && <Library {...{ uid, page, id, all, q }} />}
         {!page &&
           (hero ? (
@@ -398,8 +401,8 @@ export default async function Reader({
               {uid && !a.locked && (
                 <Reading id={a.id} resume={q.resume ? record?.pos || 0 : 0} />
               )}
-              <Count id={a.id} />
-              {!a.paid && !demo && <span hidden data-public-article={a.id} />}
+              <Count id={a.id} content />
+
               <h1>{a.title}</h1>
               {a.locked && <small>미리보기 · 전체 {a.minutes}분 읽기</small>}
               {a.cover && (
@@ -410,6 +413,7 @@ export default async function Reader({
                   <Content b={b} />
                 </div>
               ))}
+              <div data-end />
               {a.linked && <NaverLink id={a.id} />}
               {!a.locked && (
                 <div className="refs">

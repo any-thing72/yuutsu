@@ -1,3 +1,4 @@
+import {queueEdition,channelQuota,guardRelease} from "./daily-edition";
 import { xToken, xEnabled } from "./x-oauth";
 import { pendingPackages } from "./package";
 import { sql, settings, json } from "./db";
@@ -40,13 +41,15 @@ export async function dispatch(xOnly = false, only?: string) {
   try {
     if (job.channel === "web") {
       await sql.begin(async (t) => {
+        await guardRelease(t);
         await release(t, id, job.version);
-        await t`update publication_jobs set status='발행' where id=${job.id}`;
+        await t`update publication_jobs set status='발행',result=jsonb_build_object('releasedAt',now()) where id=${job.id}`;
       });
     } else {
       const [x] =
         await sql`select p.* from channel_posts p join editorial_approvals a using(article_id,version,channel) join published w on w.id=p.article_id where not w.paid and p.article_id=${id} and p.channel='x' and p.version=${job.version} and a.revoked is null and a.snapshot=p.posts`;
       check(x, "현재 버전의 웹 발행과 X 승인이 필요합니다.");
+      await sql.begin(t=>channelQuota(t,"x",new Date(),id,true));
       const token = await xToken();
       const posts = xPosts(x.posts, id),
         urls: string[] = x.results;
@@ -98,14 +101,6 @@ export async function tick(xOnly = false) {
     while (await dispatchNote()) {}
     if (cfg.enabled && process.env.OPENAI_API_KEY)
       await sql.begin(async (t) => {
-        const changed =
-          await t`update settings set last_run=now() where (last_run is null or last_run<=now()-${cfg.hours}*interval '1 hour') and not exists(select 1 from pipeline_jobs where status='대기' and stage<>13) and (select count(*) from article_versions where version=1 and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul'))<${cfg.daily} returning id`;
-        if (changed.length) {
-          await enqueue(0, 1, { draftAfterCollection: true }, t);
-        }
-      });
-    if (cfg.enabled && process.env.OPENAI_API_KEY)
-      await sql.begin(async (t) => {
         const [due] =
           await t`select * from schedules where enabled and next_at<=now() and not exists(select from pipeline_jobs where status='대기') order by next_at limit 1 for update skip locked`;
         if (due) {
@@ -117,7 +112,8 @@ export async function tick(xOnly = false) {
     const failed: number[] = [];
     for (let i = 0; i < 32; i++) {
       while (await dispatch()) {}
-      if (!(await step((stage) => failed.push(stage)))) break;
+      if (await step((stage) => failed.push(stage)))continue;
+      if (!cfg.enabled || !process.env.OPENAI_API_KEY || !(await queueEdition()))break;
     }
     if (failed.length)
       throw Error(
@@ -141,7 +137,7 @@ export async function dispatchNote(only?: string) {
       p.approval?.text === finalText(p) && p.approval?.revision === p.revision,
       "승인한 문구와 일치하지 않습니다.",
     );
-    await sql.begin((t) => currentX(t, p));
+    await sql.begin(async t=>{await currentX(t,p);await channelQuota(t,"x",new Date(),p.id,true)});
     const token = await xToken();
     uncertain = true;
     const url = await send(finalText(p), token!, (v) => {

@@ -1,4 +1,5 @@
 const labels: Record<string, string> = {
+  edition:"권장 기사 형식",
   checks: "통계 검증",
   contrasts: "척도와 조건별 효과",
   scale: "개념",
