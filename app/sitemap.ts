@@ -1,3 +1,4 @@
+import { publicArticle } from "../lib/public-articles";
 import type { MetadataRoute } from "next";
 import { sql } from "../lib/db";
 import { siteOrigin } from "../lib/site";
@@ -10,7 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     paths.push("/features", "/books", "/concepts");
     const rows = await sql<{ path: string }[]>`
       select '/article/' || id as path from published
-        where published_at <= now() and not paid
+        where ${publicArticle}
       union all
       select '/concepts/' || id from concepts where approved
       union all
