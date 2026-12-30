@@ -5,6 +5,7 @@ import "./style.css";
 import { media } from "../lib/model";
 export const metadata = {
   title: media,
+  verification: { google: "151Ki0rwck0U_yXixFReWRCa3CXjI3kJDE24Cz_mJ2k" },
   description: "우울과 정신건강을 연구로 읽는 교양 매거진",
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
