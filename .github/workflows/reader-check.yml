@@ -1,0 +1,41 @@
+name: Public reader verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/privacy.tsx'
+      - 'app/api/privacy/**'
+      - 'tests/reader-privacy.mjs'
+      - '.github/workflows/reader-check.yml'
+permissions:
+  contents: read
+  statuses: read
+jobs:
+  public-reader:
+    if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Wait for production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..36}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq '.statuses[] | select(.context=="Vercel") | .state' | head -1)
+            if [ "$state" = success ]; then break; fi
+            if [ "$state" = failure ]; then exit 1; fi
+            sleep 8
+          done
+          test "$state" = success
+          curl --fail --silent --show-error --retry 3 -o /dev/null https://yuutsu.vercel.app/privacy
+      - name: Verify footer, privacy, anonymous opt-out, article, RSS and sitemap
+        run: CHROME="$(command -v google-chrome)" node tests/reader-privacy.mjs --live

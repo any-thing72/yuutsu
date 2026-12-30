@@ -1,8 +1,9 @@
 "use client";
+import { optedOut } from "../lib/visitor";
 import { useEffect, useState } from "react";
 export function Count({ id }: { id: string }) {
   useEffect(() => {
-    if (!id.startsWith("reading-"))
+    if (!id.startsWith("reading-") && !optedOut(document.cookie))
       fetch("/api/audience/" + id, { method: "POST", keepalive: true }).catch(
         () => {},
       );

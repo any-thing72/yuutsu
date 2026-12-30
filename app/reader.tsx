@@ -1,6 +1,8 @@
+import { Privacy } from "./privacy";
+import { siteOrigin } from "../lib/site";
 import { ArticleLink } from "./article-link";
 import { ArticleFigure } from "./article-figure";
-import { NaverLink, Count } from "./clipboard";
+import { Clip, NaverLink, Count } from "./clipboard";
 import { Library, Connections } from "./library";
 import { Suspense } from "react";
 import { z } from "zod";
@@ -8,7 +10,7 @@ import { member, catalog, relatedCards } from "../lib/members";
 import { identify } from "../lib/auth";
 import { readerAction } from "./member-actions";
 import { Reading } from "./reading";
-import { BookMarked, Bookmark } from "lucide-react";
+import { BookMarked, Bookmark, Rss } from "lucide-react";
 import Link from "next/link";
 import { ArrowRight, Clock3, Search, ChevronRight } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -201,7 +203,7 @@ export default async function Reader({
   const [{ categories }, uid, rows] = await Promise.all([
     settings(),
     member(),
-    process.env.DATABASE_URL && page !== "about" && !demo
+    process.env.DATABASE_URL && page !== "about" && page !== "privacy" && !demo
       ? identify().then((actor) =>
           catalog(null, !!actor, detail ? id : undefined),
         )
@@ -234,7 +236,7 @@ export default async function Reader({
   if (
     (page &&
       !extra &&
-      !["about", "articles", "article", "search"].includes(page)) ||
+      !["privacy", "about", "articles", "article", "search"].includes(page)) ||
     (page === "article" && !a) ||
     path.length > (extra || page === "article" ? 2 : 1)
   )
@@ -278,9 +280,6 @@ export default async function Reader({
           </Link>
           <Link prefetch={false} href="/concepts">
             개념 사전
-          </Link>
-          <Link prefetch={false} href="/about">
-            소개
           </Link>
         </div>
       </header>
@@ -436,9 +435,10 @@ export default async function Reader({
             </Suspense>
           </>
         )}
+        {page === "privacy" && <Privacy uid={uid} result={q.result} />}
         {page === "about" && (
           <article>
-            <h1>{media}</h1>
+            <h1 id="intro">{media}</h1>
             <p>
               우울과 정신건강에 관한 연구를 한 번에 한 가지 질문으로 읽는 디지털
               교양 매거진입니다.
@@ -447,7 +447,7 @@ export default async function Reader({
               통계학을 전공한 독립 미디어 편집자가 운영합니다. 운영자는
               의료인이나 정신건강 치료 전문가가 아닙니다.
             </p>
-            <h2>편집 원칙</h2>
+            <h2 id="principles">편집 원칙</h2>
             <p>
               논문과 전문서적에서 잘 알려지지 않은 개념을 찾습니다. 연구가
               확인한 사실과 아직 알 수 없는 부분을 구분하고, 독자가 근거를 직접
@@ -479,14 +479,41 @@ export default async function Reader({
           </article>
         )}
       </main>
-      <footer className="wrap">
-        <Link prefetch={false} href="/">
-          {media}
-        </Link>
-        {sample && <small>로컬 미리보기용 예시 글 포함</small>}
-        <Link prefetch={false} href="/about">
-          편집 원칙
-        </Link>
+      <footer className="wrap reader-footer">
+        <div className="footer-name">
+          <Link prefetch={false} href="/">
+            {media}
+          </Link>
+          <small>
+            © {new Date().getFullYear()} {media}
+          </small>
+          {sample && <small>로컬 미리보기용 예시 글 포함</small>}
+        </div>
+        <div
+          className="footer-links"
+          role="navigation"
+          aria-label="서비스 안내"
+        >
+          <Link prefetch={false} href="/about#intro">
+            소개
+          </Link>
+          <Link prefetch={false} href="/about#principles">
+            편집 원칙
+          </Link>
+          <Link prefetch={false} href="/privacy">
+            개인정보처리방침
+          </Link>
+          <Link prefetch={false} href="/privacy#settings">
+            개인정보 설정
+          </Link>
+          <span className="footer-feed">
+            <a href="/rss.xml">
+              <Rss size={16} aria-hidden="true" />
+              RSS 구독
+            </a>
+            <Clip label="RSS 주소" text={siteOrigin + "/rss.xml"} />
+          </span>
+        </div>
       </footer>
     </>
   );

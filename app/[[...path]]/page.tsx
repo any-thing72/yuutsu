@@ -17,6 +17,7 @@ export async function generateMetadata({
   params: Promise<{ path?: string[] }>;
 }): Promise<Metadata> {
   const { path = [] } = await params;
+  if (path[0] === "privacy") return { title: "개인정보처리방침 | " + media };
   if (path[0] !== "article") return {};
   const article = await publication(path);
   if (!article) return { robots: { index: false } };

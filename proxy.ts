@@ -1,3 +1,4 @@
+import { optedOut } from "./lib/visitor";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "./lib/db";
 import { createHash } from "node:crypto";
@@ -22,6 +23,15 @@ export async function proxy(req: NextRequest) {
   const response = NextResponse.next();
   response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("Referrer-Policy", "same-origin");
+  if (
+    optedOut(req.headers.get("cookie") || "") &&
+    !/^\/(admin|api)(\/|$)/.test(req.nextUrl.pathname)
+  ) {
+    response.headers.set(
+      "Content-Security-Policy",
+      "connect-src 'self'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; frame-src 'self'",
+    );
+  }
   return response;
 }
 export const config = {

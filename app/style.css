@@ -451,9 +451,6 @@ summary {
   border-top: 1px solid var(--rule);
   padding: 12px 0;
 }
-.subnav a:last-child {
-  margin-left: auto;
-}
 .subnav a:hover,
 .connections a:hover,
 article a.row:hover {
@@ -703,3 +700,56 @@ article a.row:hover {
 .inbox-review > summary.row span { color: var(--green, #315b48); }
 .inbox-review[open] > summary.row span { display: none; }
 .inbox-review > .split { padding-bottom: 24px; }
+
+.reader-footer {
+  flex-wrap: wrap;
+  gap: 16px 28px;
+}
+.footer-name {
+  display: grid;
+  gap: 4px;
+}
+.footer-name a {
+  font: 700 19px var(--serif);
+  letter-spacing: -0.055em;
+  color: #153f31;
+}
+.footer-links, .footer-feed, .privacy-page form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+}
+.footer-feed { gap: 12px; }
+.reader-footer a, .reader-footer button, .privacy-page button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.footer-feed button, .privacy-page a, .reader-footer a:hover {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.reader-footer button, .privacy-page button { cursor: pointer; }
+.privacy-page { overflow-wrap: anywhere; }
+.privacy-page h3, .privacy-page form { margin: 20px 0; }
+.privacy-page form { gap: 12px; }
+.privacy-page button {
+  padding: 8px 16px;
+  font: 600 15px var(--sans, sans-serif);
+  color: var(--green);
+  border: 1px solid var(--green);
+  border-radius: 6px;
+}
+.privacy-page button:hover { background: #edf2eb; }
+.privacy-page label { font-size: 16px; }
+.privacy-page input { accent-color: var(--green); width: 18px; height: 18px; }
+.privacy-page [role=status] { color: var(--green); }
+#settings, #intro, #principles { scroll-margin-top: 24px; }
+@media (max-width: 760px) {
+  footer.reader-footer { margin-top: 56px; }
+  .footer-links { column-gap: 16px; }
+}

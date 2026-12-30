@@ -47,6 +47,7 @@ try {
     )
     .simple();
   await test.unsafe(readFileSync("supabase/migrations/202609090001_search_trends.sql", "utf8")).simple();
+  await test.unsafe(readFileSync("supabase/migrations/202609100001_reader_privacy.sql", "utf8")).simple();
   await test.end();
   const r = spawnSync(
     process.execPath,
