@@ -1,3 +1,4 @@
+import { interest, periods } from "./interest";
 import { sql } from "./db";
 import { context, audience, matches, type Group } from "./trend-candidates";
 import { koreaDay, dayAt, type Metrics, type Point } from "./trend-metrics";
@@ -19,6 +20,7 @@ export async function dashboardData(withChart = true) {
   ]);
   return {
     sources: ctx.snapshots,
+    gaDay: ctx.gaDay,
     groups: groups.map((g) => ({ ...g, actual: audience(g, ctx) })),
   };
 }
@@ -66,7 +68,7 @@ export async function trendInput(
     )
       return;
     await refreshTrends(false, stage === 2 ? titles : [question]);
-    const { groups } = await dashboardData(false);
+    const { groups, gaDay } = await dashboardData(false);
     const entries = groups
       .flatMap((g) => {
         if (
@@ -87,7 +89,13 @@ export async function trendInput(
             asOf: dayAt(g.day.toISOString().slice(0, 10), -1),
             call: g.call_id,
             metrics: g.metrics,
-            actual: g.actual,
+            actual: {
+              articles: g.actual.articles,
+              ga: g.actual.ga,
+              views: g.actual.views,
+              seconds: g.actual.seconds,
+              clicks: g.actual.clicks,
+            },
             research,
             value,
           },
@@ -98,12 +106,45 @@ export async function trendInput(
           Number(b.research) - Number(a.research) ||
           b.name.length - a.name.length,
       );
-    if (!entries.length) return;
+    const comparisons =
+      stage === 2
+        ? periods.flatMap((n) => {
+            const board = interest(groups, n, koreaDay(), gaDay);
+            if (!board.comparable) return [];
+            const compact = (rows: typeof board.naver) =>
+              rows.map(({ name, position, change, label, articles }) => ({
+                name,
+                position,
+                change,
+                label,
+                articles,
+              }));
+            return [
+              {
+                days: n,
+                end: dayAt(board.latest!, -1),
+                naver: compact(board.naver),
+                ga4: compact(board.ga4),
+                acquisition: board.acquisition.map((x) => x.name),
+                retention: board.retention.map((x) => x.name),
+              },
+            ];
+          })
+        : [];
+    if (!entries.length && !comparisons.length) return;
+    const [previous] = comparisons.length
+      ? await sql`select data->'interestPlans' plans from topics
+       where data ? 'interestPlans' and created>now()-interval '30 days' order by created desc limit 1`
+      : [];
     const asOf = entries
       .map((e) => e.asOf)
       .sort()
       .at(-1);
     return {
+      comparisons,
+      previousPlan: previous?.plans?.find(
+        (p: { days: number }) => p.days === 30,
+      ),
       weight: Number(cfg.weight),
       entries: entries
         .filter((e) => e.asOf === asOf)

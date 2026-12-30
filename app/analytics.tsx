@@ -1,3 +1,5 @@
+import { InterestBoard } from "./interest-board";
+import { interest } from "../lib/interest";
 import { sql } from "../lib/db";
 import { dashboardData } from "../lib/trend-evidence";
 import { dayAt, koreaDay, type Point } from "../lib/trend-metrics";
@@ -79,7 +81,7 @@ function Chart({
 }
 const time = (x?: Date) =>
   x ? x.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "없음";
-export async function Analytics() {
+export async function Analytics({ period }: { period?: string }) {
   const [ready] = await sql`select to_regclass('public.trend_settings') ok`;
   if (!ready.ok)
     return <p>검색 트렌드 데이터베이스 마이그레이션이 필요합니다.</p>;
@@ -90,7 +92,7 @@ export async function Analytics() {
  (select max(finished) from trend_calls where state='완료') latest from trend_settings`;
   const history =
     await sql`select requested,state from trend_calls order by id desc limit 8`;
-  const { groups, sources } = await dashboardData();
+  const { groups, sources, gaDay } = await dashboardData();
   const decisions =
     await sql`select t.question,t.evaluation->'naver' evidence,t.evaluation->>'total' score,t.evaluation->>'accepted' accepted,
  p.published_at, (select sum(views) from audience_daily where target=p.id and day between (p.published_at at time zone 'Asia/Seoul')::date and (p.published_at at time zone 'Asia/Seoul')::date+29) views
@@ -123,6 +125,14 @@ export async function Analytics() {
         대비 배수만 그룹 간 비교에 사용하세요. — 는 비교할 자료가 부족하다는
         뜻입니다.
       </p>
+      <InterestBoard
+        board={interest(
+          groups,
+          period === "7" ? 7 : period === "90" ? 90 : 30,
+          day,
+          gaDay,
+        )}
+      />
       <section>
         <h2>API 연결 및 수집</h2>
         <p>

@@ -1,3 +1,4 @@
+import { aggregateDays, type ActivityDay } from "./interest";
 // Optional, read-only daily imports. Store aggregates only, never OAuth responses.
 import { sign } from "node:crypto";
 import { sql, json } from "./db";
@@ -58,7 +59,13 @@ export async function importAudience() {
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) throw Error(provider + " " + res.status);
-    const { rows = [] } = await res.json();
+    const { rows = [], rowCount, metadata } = await res.json();
+    if (
+      provider === "ga4" &&
+      (rowCount > rows.length || metadata?.dataLossFromOtherRow)
+    )
+      throw Error("GA4 불완전한 응답");
+    const daily: ActivityDay[] = [];
     const data = [];
     for (const r of rows) {
       if (provider === "ga4") {
@@ -66,7 +73,11 @@ export async function importAudience() {
           r.dimensionValues[0].value,
         )?.[1];
         if (id)
-          data.push({
+          daily.push({
+            date: r.dimensionValues[1].value.replace(
+              /^(\d{4})(\d{2})(\d{2})$/,
+              "$1-$2-$3",
+            ),
             id,
             views: Number(r.metricValues[0].value),
             seconds: Number(r.metricValues[1].value),
@@ -79,7 +90,7 @@ export async function importAudience() {
         });
       }
     }
-    await sql`insert into analytics_snapshots values(${provider},${day},${json(data)}::text::jsonb)
+    await sql`insert into analytics_snapshots values(${provider},${day},${json(provider === "ga4" ? aggregateDays(daily, day) : data)}::text::jsonb)
    on conflict(provider,day) do update set payload=excluded.payload`;
   }
   const tasks = [];
@@ -91,14 +102,22 @@ export async function importAudience() {
           ga +
           ":runReport",
         {
-          dateRanges: [{ startDate: dayAt(day, -30), endDate: dayAt(day, -1) }],
-          dimensions: [{ name: "pagePath" }],
+          dateRanges: [
+            { startDate: dayAt(day, -180), endDate: dayAt(day, -1) },
+          ],
+          dimensions: [{ name: "pagePath" }, { name: "date" }],
+          dimensionFilter: {
+            filter: {
+              fieldName: "pagePath",
+              stringFilter: { matchType: "BEGINS_WITH", value: "/article/" },
+            },
+          },
           metrics: [
             { name: "screenPageViews" },
             { name: "userEngagementDuration" },
           ],
           orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
-          limit: 1000,
+          limit: 250000,
         },
       ),
     );

@@ -120,7 +120,7 @@ const forms: Record<number, z.ZodObject> = {
 };
 export function outputFormat(
   stage: number,
-  anchors?: { sentences: string[]; passages: string[]; sources?: string[]; readerTerms?:boolean },
+  anchors?: { sentences: string[]; passages: string[]; sources?: string[]; readerTerms?:boolean; compareInterests?:boolean },
 ) {
   if (stage === 6 && anchors)
     return zodTextFormat(protectedEdit, "protected_edit");
@@ -128,6 +128,7 @@ export function outputFormat(
   if (stage === 2 && anchors?.sources?.length) {
     return zodTextFormat(
       forms[2].extend({
+        ...(anchors.compareInterests? {interestPlans:z.array(z.object({days:z.number().int(),analysis:str,acquisition:str,retention:str})).max(3)}:{}),
         ...(anchors.readerTerms ? { readerTerms:z.array(z.string()).max(5) } : {}),
         ids: z.array(z.enum(anchors.sources)).min(1).max(3).nullable(),
       }),

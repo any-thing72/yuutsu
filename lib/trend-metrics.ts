@@ -22,11 +22,22 @@ export function analyse(points: Point[], reference: Point[], end: string) {
   function window(n: number) {
     const a = values(n),
       b = values(n, n),
-      ref = values(n, 0, anchor);
-    if (!a) return { index: null, change: null, relative: null };
+      ref = values(n, 0, anchor),
+      priorRef = values(n, n, anchor);
+    if (!a)
+      return {
+        index: null,
+        change: null,
+        relative: null,
+        previousRelative: null,
+      };
     return {
       index: round(mean(a)),
       change: b && mean(b) > 0 ? round(100 * (mean(a) / mean(b) - 1)) : null,
+      previousRelative:
+        b && priorRef && mean(priorRef) > 0
+          ? round(mean(b) / mean(priorRef))
+          : null,
       relative: ref && mean(ref) > 0 ? round(mean(a) / mean(ref)) : null,
     };
   }

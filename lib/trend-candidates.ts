@@ -1,3 +1,4 @@
+import { combine, type Windows } from "./interest";
 import { sql } from "./db";
 import { dayAt, koreaDay } from "./trend-metrics";
 
@@ -55,7 +56,7 @@ export function discover(text: string, origin: string) {
   }
   return output;
 }
-type Ga = { id: string; views: number; seconds: number };
+type Ga = { id: string; views: number; seconds: number; windows?: Windows };
 type Gsc = { query: string; clicks: number; impressions: number };
 export async function context() {
   const snapshots =
@@ -75,6 +76,13 @@ export async function context() {
   }));
   return {
     library,
+    gaDay:
+      ga.length && ga.every((a) => a.windows)
+        ? (snapshots
+            .find((x) => x.provider === "ga4")
+            ?.day.toISOString()
+            .slice(0, 10) as string)
+        : undefined,
     queries,
     snapshots: snapshots.map(
       (x) => x.provider + " " + x.day.toISOString().slice(0, 10),
@@ -86,6 +94,9 @@ export function audience(g: Group, c: Awaited<ReturnType<typeof context>>) {
   const queries = c.queries.filter((q) => matches(g, q.query));
   return {
     articles: hits.length,
+    windows: c.gaDay
+      ? combine(hits.flatMap((a) => (a.ga?.windows ? [a.ga.windows] : [])))
+      : null,
     views: hits.reduce((s, a) => s + a.views, 0),
     ga: c.snapshots.some((x) => x.startsWith("ga4"))
       ? hits.reduce((s, a) => s + (a.ga?.views ?? 0), 0)

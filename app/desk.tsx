@@ -459,7 +459,7 @@ export default async function Desk({
   const n = Math.max(1, Math.min(1000, Math.floor(Number(q.limit)) || 20));
   let content,
     more = false;
-  if (tab === "analytics") content = <Analytics />;
+  if (tab === "analytics") content = <Analytics period={q.period} />;
   else if (tab === "x") content = <XDesk id={id} q={q} n={n} />;
   else if (["concepts", "collections", "sales"].includes(tab))
     content = <Manage tab={tab} />;

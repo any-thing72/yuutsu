@@ -170,7 +170,10 @@ test("Google sources stay separate, agent terms join discovered groups and an au
       return Response.json({
         rows: [
           {
-            dimensionValues: [{ value: "/article/" + id }],
+            dimensionValues: [
+              { value: "/article/" + id },
+              { value: end.replaceAll("-", "") },
+            ],
             metricValues: [{ value: "44" }, { value: "100" }],
           },
         ],
@@ -225,10 +228,27 @@ test("selection job stores matching demand in the topic evaluation and agent inp
   await sql`update settings set data=data||'{"enabled":true,"budget":100}'::jsonb`;
   await sql`update trend_settings set budget=0,exploration=0`;
   const [g] =
-    await sql`select name from trend_groups join trend_series using(revision) where enabled limit 1`;
+    await sql`select name from trend_groups join trend_series using(revision) where enabled and name<>'항우울제' limit 1`;
   const original = global.fetch;
   let stage = 2;
+  const [{ id: articleId }] =
+    await sql`insert into articles(title,category,status) values('수면','심리학','발행') returning id`;
+  await sql`insert into published(id,data) values(${articleId},${JSON.stringify({ title: g.name, blocks: [] })}::text::jsonb)`;
+  const { aggregateDays } = await import("../lib/interest");
+  const ga = aggregateDays(
+    [{ id: articleId, date: end, views: 55, seconds: 240 }],
+    day,
+  );
+  await sql`update analytics_snapshots set payload=${JSON.stringify(ga)}::text::jsonb where provider='ga4'`;
   const proposal = {
+    interestPlans: [
+      {
+        days: 30,
+        analysis: "두 독자층의 관심",
+        acquisition: "첫 질문",
+        retention: "심화 질문",
+      },
+    ],
     question: g.name + "은 언제 달라질까?",
     readerTerms: [g.name, "기분 변화"],
     knowledge: "발견",
@@ -274,6 +294,13 @@ test("selection job stores matching demand in the topic evaluation and agent inp
       await sql`select evaluation,data from topics where question=${proposal.question}`;
     assert.equal(record.evaluation?.naver?.name, g.name);
     assert.deepEqual(record.data.readerTerms, proposal.readerTerms);
+    assert.equal(record.data.interestPlans[0].end, end);
+    const [agent] =
+      await sql`select input->'input'->'audienceComparison' comparison from agent_runs where job_id=${job.id} and stage=2`;
+    assert.deepEqual(
+      agent.comparison.map((x: { days: number }) => x.days),
+      [7, 30, 90],
+    );
     const inputs =
       await sql`select input->'input'->'naverDemand' d from agent_runs where job_id=${job.id}`;
     assert.equal(inputs.length, 2);
@@ -281,4 +308,65 @@ test("selection job stores matching demand in the topic evaluation and agent inp
   } finally {
     global.fetch = original;
   }
+});
+
+test("TOP 10 uses the same groups, separates periods and withholds incomparable changes", async () => {
+  const { aggregateDays, interest, periods } = await import("../lib/interest");
+  const [timing] = aggregateDays(
+    [1, 7, 8, 14, 30, 31, 60, 90, 91, 180].map((age) => ({
+      id: "a",
+      date: dayAt(day, -age),
+      views: 1,
+      seconds: 60,
+    })),
+    day,
+  );
+  assert.deepEqual(
+    periods.map((n) => [
+      timing.windows[n].current.views,
+      timing.windows[n].previous.views,
+    ]),
+    [
+      [2, 2],
+      [5, 2],
+      [8, 2],
+    ],
+  );
+  const groups = Array.from({ length: 12 }, (_, i) => {
+    const [a] = aggregateDays(
+      [
+        { id: "a", date: end, views: i + 1, seconds: 60 },
+        { id: "a", date: dayAt(day, -8), views: 12 - i, seconds: 60 },
+      ],
+      day,
+    );
+    const metrics = analyse(
+      series(12 - i).map((p, j) => ({ ...p, ratio: j >= 7 ? i + 1 : p.ratio })),
+      series(20),
+      end,
+    );
+    return {
+      name: "주제" + i,
+      day: new Date(day),
+      metrics,
+      enabled: true,
+      actual: { windows: a.windows, articles: i ? 1 : 0 },
+    };
+  });
+  const board = interest(groups, 7, day, day);
+  assert.equal(board.naver.length, 10);
+  assert.equal(board.ga4.length, 10);
+  assert.equal(board.naver[0].change, 11);
+  assert.equal(board.naver[0].label, "네이버 상위");
+  assert.equal(board.ga4[0].label, "자체 독자 상위");
+  assert.equal(board.naver[3].label, "공통 관심");
+  assert.equal(board.acquisition[0].articles, 0);
+  assert.equal(board.retention[0].name, "주제11");
+  assert.equal(interest(groups, 7, day, dayAt(day, -1)).comparable, false);
+  groups[0].enabled = false;
+  groups[1].metrics.week.previousRelative = null;
+  const missing = interest(groups, 7, day, day);
+  assert.equal(missing.naver[0].change, null);
+  assert.equal(missing.naver[0].name, "주제1");
+  assert.equal(interest(groups, 30, day, undefined).ga4.length, 0);
 });
