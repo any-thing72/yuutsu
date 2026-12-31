@@ -39,8 +39,8 @@ async function review() {
         }, job.id)
       ) {}
       const [result] =
-        await sql`select status,stage from pipeline_jobs where id=${job.id}`;
-      console.log("Draft stage", result.stage, result.status);
+        await sql`select status,stage,context->>'version' as version from pipeline_jobs where id=${job.id}`;
+      console.log("Draft stage", result.stage, result.status, "version", result.version ?? "-");
       if (result.stage === 8 && result.status === "완료")
         console.log("현재 버전 검증 완료. 기존 발행본과 별개로 수정본은 승인 후 발행하세요.");
       if (result.status === "검증 실패")

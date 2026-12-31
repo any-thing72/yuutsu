@@ -147,7 +147,7 @@ export function Edit({
           ].includes(b.type) && (
             <input
               required={b.type === "차트"}
-              placeholder="그림 출처 또는 원문 위치"
+              placeholder={b.type === "이미지" ? "이미지 대체 텍스트" : "그림 출처 또는 원문 위치"}
               value={b.source || ""}
               onChange={(e) => patch(i, { source: e.target.value })}
             />
