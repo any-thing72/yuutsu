@@ -16,7 +16,7 @@ export const writers: Record<string, string> = {
     "국내 서지를 확인하고 정식 한국어판 제목과 작가 표기를 우선한다. 원제는 첫 등장에만 병기한다. 지난 수상 소식은 배경으로 두고 작품 속 구체적인 상황부터 소개한다. 공식 소개만 확인했다면 첫 문장에 이를 밝힌다. 읽은 척 감상을 쓰지 말고 작가와 형식, 정발 상태를 소개한다. 반전은 공개하지 않는다.",
 };
 export const audit =
-  "작품명·작가·출판사·연재지·발매일·정발 여부, 통계 단위, 서지·인용, 이론 정의와 해석, 실제 작품 사례, 스포일러 경고, 저작권, 중복과 가독성을 점검한다. 근거 부족 시 pass=false. 권리 검토가 필요하면 sensitive=true, help=false. focused는 한 주제에 집중하는지, answersTitle은 제목에 답하는지 판단한다.";
+  "작품명·작가·출판사·연재지·발매일·정발 여부, 통계 단위, 서지·인용, 이론 정의와 해석, 실제 작품 사례, 스포일러 경고, 저작권, 기사 간 중복과 한 글 안에서 표현만 바꿔 되풀이한 문단, 가독성을 점검한다. 근거 부족 시 pass=false. 권리 검토가 필요하면 sensitive=true, help=false. focused는 한 주제에 집중하는지, answersTitle은 제목에 답하는지 판단한다.";
 export const bodyLength = (blocks: { text: string; type: string }[]) =>
   Array.from(
     blocks
