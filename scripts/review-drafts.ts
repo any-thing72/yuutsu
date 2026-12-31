@@ -45,7 +45,7 @@ async function review() {
         console.log("현재 버전 검증 완료. 기존 발행본과 별개로 수정본은 승인 후 발행하세요.");
       if (result.status === "검증 실패")
         console.warn(
-          "::warning::팩트체크에서 수정 요청이 발생했습니다. 편집국에서 확인하세요.",
+          "::warning::검증 항목별 근거를 확인하세요. 수정 요청된 버전은 발행할 수 없습니다.",
         );
     }
   } finally {
