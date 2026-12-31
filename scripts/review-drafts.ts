@@ -7,7 +7,10 @@ async function review() {
   const verifyOnly = process.env.VERIFY_ONLY === "1";
   const cfg = await settings();
   if (!cfg.enabled) return;
-  if (!process.env.OPENAI_API_KEY || !JSON.parse(process.env.MODEL_RATES || "{}")[cfg.model])
+  if (
+    !process.env.OPENAI_API_KEY ||
+    !JSON.parse(process.env.MODEL_RATES || "{}")[cfg.model]
+  )
     throw Error("AI 설정 확인 필요");
   const lock = await sql.reserve();
   try {
@@ -23,21 +26,33 @@ async function review() {
         order by created limit 1`;
       if (!job) {
         if (verifyOnly) break;
-        const [s] = await sql`select last_run>now()-coalesce((data->>'hours')::int,24)*interval '1 hour'
+        const [s] =
+          await sql`select last_run>now()-coalesce((data->>'hours')::int,24)*interval '1 hour'
           and (coalesce((data->>'hours')::int,24)<>24 or last_run>=date_trunc('day',now(),'Asia/Seoul')) collected from settings`;
-        if (s.collected && !(await libraryIds(1,true)).length) break;
+        if (s.collected && !(await libraryIds(1, true)).length) break;
         if (!(await queueEdition())) break;
         continue;
       }
-      while (await step(() => { process.exitCode = 1; }, job.id)) {}
-      const [result] = await sql`select status,stage from pipeline_jobs where id=${job.id}`;
-      console.log("Draft stage",result.stage,result.status);
+      while (
+        await step(() => {
+          process.exitCode = 1;
+        }, job.id)
+      ) {}
+      const [result] =
+        await sql`select status,stage from pipeline_jobs where id=${job.id}`;
+      console.log("Draft stage", result.stage, result.status);
       if (result.status === "검증 실패")
-        console.warn("::warning::팩트체크에서 수정 요청이 발생했습니다. 편집국에서 확인하세요.");
+        console.warn(
+          "::warning::팩트체크에서 수정 요청이 발생했습니다. 편집국에서 확인하세요.",
+        );
     }
   } finally {
     await lock`select pg_advisory_unlock(24992)`;
     lock.release();
   }
 }
-try { await review(); } finally { await sql.end(); }
+try {
+  await review();
+} finally {
+  await sql.end();
+}
