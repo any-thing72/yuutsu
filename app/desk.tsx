@@ -129,7 +129,7 @@ async function Review({
 }) {
   const fresh = id === "new";
   const [[a], sources] = await Promise.all([
-    fresh ? [] : sql`select a.version,a.id,a.status,v.data from articles a join article_versions v on v.article_id=a.id and v.version=a.version where a.id=${id}`,
+    fresh ? [] : sql`select exists(select from published where id=a.id) as live,a.version,a.id,a.status,v.data from articles a join article_versions v on v.article_id=a.id and v.version=a.version where a.id=${id}`,
     sql`select id,title from sources order by acquired desc`,
   ]);
   if (!a && !fresh) notFound();
@@ -140,6 +140,8 @@ async function Review({
     refs: [],
   };
   const edit = (
+    <div className="min-w-0">
+    {a?.live && a.status !== "발행" && <p role="status">이전 발행본이 공개 중입니다. 이 수정본은 승인 후 발행해야 반영됩니다.</p>}
     <Edit
       inline={inline}
       key={id + ":" + a?.version}
@@ -148,7 +150,7 @@ async function Review({
       id={a?.id || ""}
       v={a?.version || 0}
       sources={sources.map((s) => ({ id: s.id, title: s.title }))}
-    />
+    /></div>
   );
   if (fresh) return edit;
   return (

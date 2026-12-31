@@ -76,7 +76,7 @@ async function cells(
   return { layers, height };
 }
 export async function illustration(file: string) {
-  if (!/^\/print-[0-3]\.webp$/.test(file))
+  if (!/^\/(?:print-[0-3]\.webp|panel-paths\.png)$/.test(file))
     throw Error("등록된 삽화를 확인하세요.");
   return readFile(path.join(process.cwd(), "public", file));
 }

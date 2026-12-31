@@ -22,7 +22,7 @@ function body(article: Article) {
   const blocks = article.blocks.map(({ type, text, source }) => {
     if (type === "이미지") {
       return (
-        '<img alt="편집 삽화" src="' +
+        '<img alt="' + escape(source || "편집 삽화") + '" src="' +
         escape(new URL(text, siteOrigin).href) +
         '" />'
       );

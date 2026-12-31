@@ -247,7 +247,7 @@ export function verify(
     result.claims.every(
       (c) =>
         c.supported &&
-        [data.title, ...data.blocks.map((b) => b.text)].some((v) =>
+        [data.title, ...data.blocks.map((b) => b.type==="이미지" && b.text==="/panel-paths.png" && b.source ? b.source : b.text)].some((v) =>
           v.includes(c.sentence),
         ) &&
         c.quote.length >= 8 &&
@@ -823,7 +823,11 @@ async function execute(
   >();
   const sentences: Record<string, string> = {};
   if (stage === 8 && "docs" in input && input.docs) {
-    for (const block of article.blocks)
+    for (const block of article.blocks) {
+      if (block.type === "이미지" && block.text === "/panel-paths.png") {
+        sentences["S" + (Object.keys(sentences).length + 1)] = block.source || block.text;
+        continue;
+      }
       for (const line of block.type === "비교" &&
       block.text.startsWith("항목|비교 내용\n")
         ? block.text.split("\n").slice(1)
@@ -833,6 +837,7 @@ async function execute(
         if (line.trim())
           sentences["S" + (Object.keys(sentences).length + 1)] = line;
       }
+    }
     sentences.T=article.title;
     Object.assign(input, { sentences });
     for (const d of input.docs) {

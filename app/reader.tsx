@@ -118,7 +118,7 @@ export function Content({ b }: { b: Block }) {
     case "소제목":
       return <h2>{b.text}</h2>;
     case "이미지":
-      return <img src={b.text} alt="편집 삽화" />;
+      return <img src={b.text} alt={b.source || "편집 삽화"} />;
     case "그림 설명":
     case "참고문헌":
       return <small>{b.text}</small>;

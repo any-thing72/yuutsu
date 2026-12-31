@@ -136,7 +136,7 @@ export async function release(t: Tx, id: string, version: number) {
   }
   check(!(await t`select 1 from collection_articles l join collection_articles prev on l.collection=prev.collection and prev.position<l.position where l.article=${id} and not exists(select from published where id=prev.article and not paid and published_at<=now())`).length,"이전 회차를 먼저 공개하거나 순서를 변경하세요.")
   const [published] =
-    await t`insert into published(id,data) values(${id},${json(article)}::text::jsonb) returning paid`;
+    await t`insert into published(id,data) values(${id},${json(article)}::text::jsonb) on conflict(id) do update set data=excluded.data returning paid`;
   await t`update articles set status='발행' where id=${id}`;
   if (!published.paid && process.env.SITE_URL) {
     // A draft must never block an otherwise valid web release.

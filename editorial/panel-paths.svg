@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 304" width="680" height="304" role="img" aria-labelledby="name desc">
+<title id="name">같은 세 칸, 두 가지 읽는 순서</title>
+<desc id="desc">왼쪽 그림은 위에서 아래로 작은 칸 둘을 읽고 오른쪽 긴 칸으로 간다. 오른쪽 그림은 긴 칸부터 읽은 뒤 왼쪽 아래로 돌아온다.</desc>
+<defs>
+ <marker id="tip" markerWidth="5" markerHeight="5" orient="auto" refX="4" refY="2.5"><path d="M0 0 4.5 2.5 0 5Z" fill="#a12e1d"/></marker>
+ <pattern id="lines" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(36)"><path stroke="#ded7ca" stroke-width="2" d="M0 0V7"/></pattern>
+ <g id="panels" stroke="#211f20" stroke-width="3.5" fill="white">
+  <rect x="0" y="0" width="126" height="96"/>
+  <rect x="0" y="116" width="126" height="96"/>
+  <rect x="146" y="0" width="132" height="212" fill="url(#lines)"/>
+ </g>
+ <g id="numbers" fill="#211f20"><circle cx="63" cy="48" r="22"/><circle cx="63" cy="164" r="22"/><circle cx="212" cy="106" r="22"/></g>
+</defs>
+<rect width="680" height="304" fill="#f2ede3"/>
+<path d="M340 24V280" stroke="#bbb3a6"/>
+<g font-family="sans-serif" text-anchor="middle" font-weight="bold" font-size="24">
+<g fill="#211f20"><text x="170" y="43">아래로 먼저</text><text x="510" y="43">옆으로 먼저</text></g>
+<g transform="translate(31 66)">
+<use href="#panels"/><use href="#numbers"/>
+<g stroke="#a12e1d" fill="none" stroke-width="5" marker-end="url(#tip)"><path d="M63 76V132"/><path d="M91 164Q156 164 185 126"/></g>
+<g fill="white"><text x="63" y="56">1</text><text x="63" y="172">2</text><text x="212" y="114">3</text></g>
+</g>
+<g transform="translate(371 66)">
+<use href="#panels"/><use href="#numbers"/>
+<g stroke="#a12e1d" fill="none" stroke-width="5" marker-end="url(#tip)"><path d="M91 48Q172 48 191 83"/><path d="M201 133Q176 184 95 167"/></g>
+<g fill="white"><text x="63" y="56">1</text><text x="63" y="172">3</text><text x="212" y="114">2</text></g>
+</g></g></svg>

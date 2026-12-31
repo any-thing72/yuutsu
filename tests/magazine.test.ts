@@ -115,3 +115,25 @@ test("comments, permissions, one level, reports, deduplication, rate limit and r
         /permission denied/,
       );
 });
+
+test("panel diagram is registered and a revision replaces a snapshot only after approval", async () => {
+  const { release } = await import("../lib/editor");
+  const { block } = await import("../lib/model");
+  const { illustration } = await import("../lib/visual");
+  const diagram = block.parse({type:"이미지",text:"/panel-paths.png"});
+  assert.ok((await illustration(diagram.text)).length);
+  assert.equal(block.safeParse({...diagram,text:"/unregistered.png"}).success,false);
+  await sql.begin(async t => {
+    const [row] = await t`insert into articles(title,category,status,version) values('수정본','뉴스','검토 대기',2) returning id`;
+    await t`insert into article_blocks values(${row.id},0,${t.json(diagram)})`;
+    await t`insert into published(id,data) values(${row.id},'{"title":"공개본"}')`;
+    await assert.rejects(release(t,row.id,2));
+    assert.equal((await t`select data from published where id=${row.id}`)[0].data.title,"공개본");
+    await t`update articles set status='승인' where id=${row.id}`;
+    await t`insert into editorial_approvals(article_id,version,channel,actor) values(${row.id},2,'web','tester')`;
+    await t`insert into fact_checks(article_id,version,result) values(${row.id},2,'{"pass":true}')`;
+    await release(t,row.id,2);
+    assert.equal((await t`select data from published where id=${row.id}`)[0].data.title,"수정본");
+    throw Error("rollback fixture");
+  }).catch(e => {assert.equal(e.message,"rollback fixture")});
+});

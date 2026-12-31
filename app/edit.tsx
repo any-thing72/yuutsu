@@ -114,6 +114,9 @@ export function Edit({
               <Trash2 size={16} />
             </button>
           </div>
+          {b.type === "이미지" && b.text === "/panel-paths.png" && (
+            <img src={b.text} alt={b.source || "칸을 읽는 두 가지 순서"} />
+          )}
           <textarea
             aria-label={b.type}
             required

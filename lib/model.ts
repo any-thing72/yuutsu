@@ -23,7 +23,7 @@ export const block = z
     source: z.string().optional(),
   })
   .refine(
-    (b) => b.type !== "이미지" || /^\/print-[0-3]\.webp$/.test(b.text),
+    (b) => b.type !== "이미지" || /^\/(?:print-[0-3]\.webp|panel-paths\.png)$/.test(b.text),
     "등록된 삽화만 사용할 수 있습니다",
   )
   .refine(
