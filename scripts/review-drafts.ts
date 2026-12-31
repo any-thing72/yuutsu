@@ -1,6 +1,6 @@
 // Production inbox only. Never import dispatch, publication or X workers here.
 import { sql, settings } from "../lib/db";
-import { libraryIds, step } from "../lib/pipeline";
+import { libraryIds, recoverInterrupted, step } from "../lib/pipeline";
 import { queueEdition } from "../lib/daily-edition";
 
 async function review() {
@@ -12,6 +12,7 @@ async function review() {
   try {
     const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
     if (!held.ok) return;
+    await recoverInterrupted(false, true);
     for (let batch = 0; batch < 10; batch++) {
       if (!(await settings()).enabled) break;
       const [job] = await sql`select id from pipeline_jobs

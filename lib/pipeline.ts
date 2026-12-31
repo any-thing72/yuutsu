@@ -1049,6 +1049,9 @@ async function execute(
           a.version === c.version && a.status === "검증 중",
           "현재 검증 대상이 아닙니다.",
         );
+        // Each audit key is required in model output. Keep the persisted array format.
+        if (raw.checks && !Array.isArray(raw.checks))
+          raw.checks = Object.entries(raw.checks).map(([item, check]) => ({...(check as object), item}));
         const audit=auditArticle(raw,sentences,evidence);
         for (const claim of raw.claims) {
           const source = evidence.get(claim.quote);
@@ -1248,8 +1251,9 @@ async function recover(t: Tx, id: string, e: unknown) {
 }
 
 // Only call under the exclusive editorial worker lock. Never touch publication jobs.
-export async function recoverInterrupted(candidatesOnly = false) {
-  const rows = await sql`select id from pipeline_jobs where status='실행 중' and (not ${candidatesOnly} or stage=13)`;
+export async function recoverInterrupted(candidatesOnly = false, draftsOnly = false) {
+  const rows = await sql`select id from pipeline_jobs where status='실행 중' and (not ${candidatesOnly} or stage=13)
+    and (not ${draftsOnly} or (created>=(select magazine_since from settings) and until_stage between 0 and 8 and (stage between 0 and 8 or stage=15)))`;
   for (const row of rows)
     await sql.begin(t => recover(t, row.id, Error("워커 중단")));
 }

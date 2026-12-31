@@ -1,4 +1,4 @@
-import { auditSchema, contrasts, kind } from "./statistics";
+import { auditSchema, contrasts, kind, items } from "./statistics";
 import { z } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 const str = z.string(),
@@ -214,7 +214,9 @@ export function outputFormat(
       );
     return zodTextFormat(
       schema.extend({
-        checks: auditSchema,
+        checks: z.object(Object.fromEntries(items.map(item => [
+          item, auditSchema.element.omit({ item: true }),
+        ]))),
         contrasts,
         claims: z.array(schema.shape.claims.element.extend({ kind })),
       }),
