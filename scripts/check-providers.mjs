@@ -6,7 +6,7 @@ console.log("Crossref metadata",results.length)
 // Check public bibliographic metadata only. Never download artwork or story pages.
 import {load} from "cheerio"
 const request=async url=>fetch(url,{headers:{"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"},signal:AbortSignal.timeout(12000)})
-for(const url of ["https://www.shonenjump.com/j/comics/","https://www.mangataisho.com/","https://www.shueisha.co.jp/books/","https://www.viz.com/one-piece"]){
+for(const url of ["https://www.shonenjump.com/j/","https://www.mangataisho.com/","https://www.mangataisho.com/archives/2026.html","https://www.shonenmagazine.com/","https://www.sunday-webry.com/"]){
   try{
     const robots=await request(new URL("/robots.txt",url))
     if(robots.status!==404&&!robots.ok)continue
@@ -19,10 +19,19 @@ for(const url of ["https://www.shonenjump.com/j/comics/","https://www.mangataish
     const $=load(await res.text())
     const titles=$("h1,h2,h3,h4,time").map((_,e)=>$(e).text().replace(/\s+/g," ").trim().slice(0,70)).get().filter(Boolean)
     console.log("Metadata",url,$("title").text().trim(),titles.slice(0,10))
-    console.log("Catalog", $("a[href]").map((_,e)=>{const a=$(e),href=a.attr("href");return /books|isbn|comics\/|award|archives|product/.test(href)?href+" "+a.text().trim().replace(/\s+/g," ").slice(0,55):null}).get().slice(0,7))
+    console.log("Catalog", $("a[href]").map((_,e)=>{const a=$(e),href=a.attr("href");return /news|topics|information|jumpnext|jump\/|serial|202[67]/.test(href)?href+" "+a.text().trim().replace(/\s+/g," ").slice(0,75):null}).get().filter(x=>x.length>12).slice(0,8))
+    if(url.includes("mangataisho"))console.log("Award",$("body").text().trim().replace(/\s+/g," ").slice(0,415))
   }catch{console.log(url,"unavailable")}
 }
-for(const doi of ["10.3389/fpsyg.2013.00186","10.3389/fpsyg.2014.00680"]){
-  const res=await request("https://api.crossref.org/works/"+doi)
-  if(res.ok){const {message:m}=await res.json();console.log(doi,m.title,m.license?.[0]?.URL);if(/creativecommons.org\/licenses\/by\//.test(m.license?.[0]?.URL)) console.log(m.abstract?.slice(0,650))}
+const api="https://www.ebi.ac.uk/europepmc/webservices/rest/"
+const result=await request(api+"search?query=DOI:10.3389/fpsyg.2013.00186&format=json")
+if(result.ok){
+ const m=(await result.json()).resultList.result[0]
+ console.log("Publication",m.pmcid,m.authorString,m.isOpenAccess)
+ if(m.isOpenAccess==="Y"){
+   const $=load(await (await request(api+m.pmcid+"/fullTextXML")).text(),{xml:true})
+   console.log("License",$("license").first().text().slice(0,200))
+   if(/creativecommons.org\/licenses\/by\//.test($("license").first().attr("xlink:href")||""))
+     console.log("Findings",$("abstract").first().text().slice(-850))
+ }
 }
