@@ -101,6 +101,7 @@ try {
     await db`delete from sources where id=${source.id}`;
   }
   for (const name of ["자료 라이브러리", "실행 기록", "검토 대기함"]) {
+    if (await page.locator(".newsroom>button[aria-expanded=false]").isVisible()) await page.locator(".newsroom>button").tap();
     await page
       .getByRole("navigation", { name: "편집국" })
       .getByRole("link", { name })

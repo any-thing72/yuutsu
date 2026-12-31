@@ -11,6 +11,7 @@ import { manage } from "../lib/manage";
 
 assert.match(process.env.DATABASE_URL!, /55432\/test_\d+$/);
 after(() => sql.end());
+await sql`update settings set magazine_since=now()-interval '200 days'`
 const day = koreaDay(),
   end = dayAt(day, -1);
 const series = (value: number, n = 762) =>
@@ -40,11 +41,11 @@ test("same-window normalization, missing days, seasonal repetition and spikes", 
   }));
   assert.deepEqual(analyse(winter, ref, end).seasonal, [1]);
   assert.ok(
-    discover("rumination and hypersomnia", "논문").some((x) =>
-      x.terms.includes("생각이 멈추지 않을 때"),
+    discover("manga", "논문").some((x) =>
+      x.terms.includes("일본 만화"),
     ),
   );
-  assert.ok(discover("수면 중 악몽", "기사").some((x) => x.name === "악몽"));
+  assert.ok(discover("만화 속 기호학", "기사").some((x) => x.name === "기호학"));
 });
 test("Hub contract, server credentials, retry budget, cache and evidence", async () => {
   delete process.env.NAVER_API_CLIENT_ID;
@@ -87,7 +88,7 @@ test("Hub contract, server credentials, retry budget, cache and evidence", async
     assert.equal(body.timeUnit, "date");
     assert.equal(body.endDate, end);
     assert.equal(body.keywordGroups.length, 5);
-    assert.deepEqual(body.keywordGroups[0].keywords, ["건강"]);
+    assert.deepEqual(body.keywordGroups[0].keywords, ["만화"]);
     assert.equal((await sql`select * from trend_series`).length, 4);
     await refreshTrends();
     assert.equal(calls.length, 2);
@@ -104,8 +105,8 @@ test("Hub contract, server credentials, retry budget, cache and evidence", async
     assert.equal(panel.groups.filter((g) => g.metrics).length, 5);
     const t = await trendInput(
       3,
-      "무쾌감은 왜 생길까?",
-      ["Anhedonia"],
+      "서사학은 왜 생길까?",
+      ["서사이론"],
       crypto.randomUUID(),
     );
     assert.ok(t?.entries[0].research);
@@ -116,7 +117,7 @@ test("Hub contract, server credentials, retry budget, cache and evidence", async
       duplicate: false,
     };
     const applied = score(raw, defaults, 0, t);
-    assert.equal(applied.naver?.name, "무쾌감");
+    assert.equal(applied.naver?.name, "서사학");
     assert.ok(applied.total < 100);
     assert.equal(
       score({ ...raw, fatal: true }, defaults, 0, t).accepted,
@@ -129,7 +130,7 @@ test("Hub contract, server credentials, retry budget, cache and evidence", async
     assert.equal(score(raw, defaults).total, 100);
     await sql`update trend_settings set exploration=100`;
     assert.equal(
-      await trendInput(3, "무쾌감", [], crypto.randomUUID()),
+      await trendInput(3, "서사학", [], crypto.randomUUID()),
       undefined,
     );
     const g = panel.groups[0];
@@ -163,8 +164,8 @@ test("Google sources stay separate, agent terms join discovered groups and an au
   process.env.GA4_PROPERTY_ID = "123";
   process.env.GSC_SITE_URL = "https://example.com/";
   const original = global.fetch;
-  await sql`insert into articles(id,title,category,status) values(${id},'악몽 연구','심리학','발행')`;
-  await sql`insert into published(id,data) values(${id},'{"title":"악몽 연구","blocks":[]}')`;
+  await sql`insert into articles(id,title,category,status) values(${id},'기호학 연구','산업','발행')`;
+  await sql`insert into published(id,data) values(${id},'{"title":"기호학 연구","blocks":[]}')`;
   let calls = 0;
   global.fetch = async (url, init) => {
     calls++;
@@ -193,7 +194,7 @@ test("Google sources stay separate, agent terms join discovered groups and an au
             {
               keys: [
                 date,
-                ...(dimensions.includes("query") ? ["수면 중 악몽"] : []),
+                ...(dimensions.includes("query") ? ["만화 속 기호학"] : []),
                 "https://example.com/article/" + id + "?key=secret",
               ],
               impressions: 22,
@@ -205,7 +206,7 @@ test("Google sources stay separate, agent terms join discovered groups and an au
       return Response.json({
         rows: [
           {
-            keys: [date, "수면 중 악몽"],
+            keys: [date, "만화 속 기호학"],
             impressions: 22,
             clicks: 3,
             position: 5,
@@ -233,7 +234,7 @@ test("Google sources stay separate, agent terms join discovered groups and an au
     const { renderToStaticMarkup } = await import("react-dom/server");
     for (const n of [7, 30, 90] as const) {
       const html = renderToStaticMarkup(await SearchBoard({ n }));
-      assert.match(html, /수면 중 악몽/);
+      assert.match(html, /만화 속 기호학/);
       assert.ok(html.includes("/article/" + id));
       assert.match(html, /13.64/);
       assert.match(html, />44</);
@@ -243,18 +244,18 @@ test("Google sources stay separate, agent terms join discovered groups and an au
     await discoverGroups();
     assert.equal(
       (
-        await sql`select name from trend_groups where name in ('악몽','감정둔화')`
+        await sql`select name from trend_groups where name in ('기호학','감정둔화')`
       ).length,
       2,
     );
     await sql`update trend_settings set exploration=0`;
     const input = await trendInput(
       3,
-      "악몽을 꾸는 이유",
+      "기호학을 꾸는 이유",
       [],
       crypto.randomUUID(),
     );
-    const search = input?.searchConsole.find((g) => g.name === "악몽");
+    const search = input?.searchConsole.find((g) => g.name === "기호학");
     assert.equal(search?.impressions, 22);
     assert.equal(search?.clicks, 3);
     assert.equal(search?.articles, 1);
@@ -286,11 +287,11 @@ test("selection job stores matching demand in the topic evaluation and agent inp
   await sql`update settings set data=data||'{"enabled":true,"budget":100}'::jsonb`;
   await sql`update trend_settings set budget=0,exploration=0`;
   const [g] =
-    await sql`select name from trend_groups join trend_series using(revision) where enabled and name<>'항우울제' limit 1`;
+    await sql`select name from trend_groups join trend_series using(revision) where enabled and name<>'만화잡지' limit 1`;
   const original = global.fetch;
   let stage = 2;
   const [{ id: articleId }] =
-    await sql`insert into articles(title,category,status) values('수면','심리학','발행') returning id`;
+    await sql`insert into articles(title,category,status) values('수면','산업','발행') returning id`;
   await sql`insert into published(id,data) values(${articleId},${JSON.stringify({ title: g.name, blocks: [] })}::text::jsonb)`;
   const { aggregateDays } = await import("../lib/interest");
   const ga = aggregateDays(

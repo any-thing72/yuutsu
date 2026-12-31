@@ -106,6 +106,7 @@ const forms: Record<number, z.ZodObject> = {
   }),
   15: improvement,
   2: z.object({
+    category:z.enum(["뉴스","비평 이론","창작","산업","작품 발견"]),
     question: str,
     knowledge: str,
     value: str,

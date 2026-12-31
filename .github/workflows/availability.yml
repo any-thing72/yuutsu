@@ -25,7 +25,7 @@ jobs:
             elif [[ "$path" == /admin* ]] && ! grep -q '편집국 로그인' "$file"; then
               echo 'Editorial login missing'
               failed=1
-            elif [[ "$path" == / ]] && ! grep -q '우울 톺아보기' "$file"; then
+            elif [[ "$path" == / ]] && ! grep -q '마나자시' "$file"; then
               echo 'Magazine title missing'
               failed=1
             fi

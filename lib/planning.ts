@@ -83,9 +83,9 @@ export async function proposal(
       undefined,
       "가독성 편집 중",
     );
-    await t`insert into content_access_policies(article,paid) values(${context.article},true)`;
+    await t`insert into content_access_policies(article,paid) values(${context.article},false)`;
     await enqueue(6, 8, context, t);
     allIds.push(context.article);
   }
-  await t`insert into collection_proposals(kind,content) values(${kind},${json({ kind, title: p.title, intro: p.intro, paid: true, notes: p.comparison, next: p.next, ids: [...p.ids, ...allIds], concept_ids: p.concept_ids })}::text::jsonb)`;
+  await t`insert into collection_proposals(kind,content) values(${kind},${json({ kind, title: p.title, intro: p.intro, paid: false, notes: p.comparison, next: p.next, ids: [...p.ids, ...allIds], concept_ids: p.concept_ids })}::text::jsonb)`;
 }

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main'
+    if: vars.MANAZASHI_READY == '1' && github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

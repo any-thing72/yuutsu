@@ -4,7 +4,7 @@ import { analyse, dayAt, koreaDay } from "./trend-metrics";
 import { discoverGroups, matches, type Group } from "./trend-candidates";
 
 const endpoint = "https://naverapihub.apigw.ntruss.com/search-trend/v1/search";
-const reference = { groupName: "공통 기준", keywords: ["건강"] };
+const reference = { groupName: "공통 기준", keywords: ["만화"] };
 export function requestBody(groups: Group[], day: string) {
   return {
     startDate: dayAt(day, -762),

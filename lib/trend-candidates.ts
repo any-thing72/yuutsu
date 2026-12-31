@@ -12,21 +12,7 @@ export type Group = {
   enabled: boolean;
 };
 const phrases: Record<string, string[]> = {
-  우울증: ["depression", "depressive", "우울장애", "우울감"],
-  과다수면: ["hypersomnia", "hypersomnolence", "잠이 너무 많음"],
-  무쾌감: ["anhedonia", "무쾌감증", "즐겁지 않음"],
-  무기력: ["avolition", "apathy", "의욕 저하"],
-  항우울제: ["antidepressant", "ssri", "우울증 약"],
-  불면증: ["insomnia", "잠이 안 와요", "수면 장애"],
-  반추: ["rumination", "생각이 멈추지 않을 때", "부정적인 생각 반복"],
-  사회적고립: ["social isolation", "loneliness", "외로움", "혼자 있고 싶음"],
-  인지기능: ["cognitive impairment", "집중이 안 될 때", "기억력 저하"],
-  불안: ["anxiety", "이유 없이 불안함", "불안 증상"],
-  피로: ["fatigue", "자도 피곤함", "만성 피로"],
-  행동활성화: ["behavioral activation", "우울할 때 활동", "우울증 운동"],
-  수면리듬: ["circadian", "밤낮 바뀜", "수면 패턴"],
-  스트레스: ["stress", "스트레스 증상"],
-  자존감: ["self-esteem", "자존감 낮을 때"],
+  만화상:["만화대상","漫画賞"],만화연출:["칸 구성","페이지 연출"],일본만화:["manga","일본 만화"],서사학:["서사이론"],만화잡지:["만화지"]
 };
 const norm = (s: string) => s.toLowerCase().replace(/[\s-]/g, "");
 export function matches(g: Pick<Group, "name" | "terms">, text: string) {
@@ -49,11 +35,11 @@ export function discover(text: string, origin: string) {
   }
   // Only extract topical noun phrases. Do not forward raw questions, passages or identities.
   for (const m of text.matchAll(
-    /([가-힣]{0,7}(?:장애|증후군|공포증|불안|피로|우울증|수면|중독|스트레스|소진|고립|치료|기억력|과식|불면|자존감|집중력|회피|번아웃|외로움|상실감|수치심|죄책감|무기력|식욕|강박|공황|걱정|분노|슬픔|두통|통증|악몽|고독|명상|운동))/g,
+    /([가-힣]{0,7}(?:만화상|만화|연재|출판|서사학|만화가|잡지|애니메이션|기호학))/g,
   )) {
     const name = m[1];
     if (name.length < 2 || output.some((x) => matches(x, name))) continue;
-    output.push({ name, terms: [name, "우울증 " + name], origin });
+    output.push({ name, terms: [name, "일본 만화 " + name], origin });
   }
   return output;
 }
@@ -66,7 +52,7 @@ type Gsc = {
 };
 export async function context() {
   const snapshots =
-    await sql`select distinct on(provider) * from analytics_snapshots where day>=${dayAt(koreaDay(), -7)} and not (payload->0 ? 'error') is true order by provider,day desc`;
+    await sql`select distinct on(provider) * from analytics_snapshots where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and day>=${dayAt(koreaDay(), -7)} and not (payload->0 ? 'error') is true order by provider,day desc`;
   const ga: Ga[] = snapshots.find((x) => x.provider === "ga4")?.payload ?? [];
   const payload = snapshots.find((x) => x.provider === "gsc")?.payload ?? [];
   const report: Report | undefined = payload[0]?.queries

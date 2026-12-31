@@ -2,6 +2,7 @@ import {webTime,channelQuota} from "./daily-edition";
 import { z } from "zod";
 import { review, uniqueX, needsFact } from "./x-policy";
 import twitter from "twitter-text";
+import {minute,bodyLength} from './magazine';
 import { block } from "./model";
 import { sql, json, Tx } from "./db";
 export const draft = z.object({
@@ -129,6 +130,11 @@ export async function release(t: Tx, id: string, version: number) {
     check(!verifiedFact&&manual.length&&await manualEligible(t,id,version,"수동 검토"),"현재 버전의 검증이 필요합니다.");
   }
   const article = await snapshot(t, id);
+  if(minute(a.category)){
+    const chars=bodyLength(article.blocks)
+    check(chars>=300&&chars<=500,"1분 만화학 본문은 참고문헌을 제외하고 300~500자로 조정하세요.")
+  }
+  check(!(await t`select 1 from collection_articles l join collection_articles prev on l.collection=prev.collection and prev.position<l.position where l.article=${id} and not exists(select from published where id=prev.article and not paid and published_at<=now())`).length,"이전 회차를 먼저 공개하거나 순서를 변경하세요.")
   const [published] =
     await t`insert into published(id,data) values(${id},${json(article)}::text::jsonb) returning paid`;
   await t`update articles set status='발행' where id=${id}`;
@@ -273,7 +279,7 @@ export async function command(
       policy?.paid &&
       ["approve", "publish"].includes(op)
     )
-      throw Error("위기 및 의료 이용 정보는 무료로 공개하세요.");
+      throw Error("위기 및 필수 정보는 무료로 공개하세요.");
     const manualPublish =
       op === "publish" &&
       channel === "web" &&
@@ -430,7 +436,7 @@ export async function invalidateReferences(t: Tx, sourceId: string) {
 export async function rerun(runId: string) {
   await sql.begin(async (t) => {
     const [r] =
-      await t`select r.*,j.until_stage from agent_runs r join pipeline_jobs j on j.id=r.job_id where r.id=${runId}`;
+      await t`select r.*,j.until_stage from agent_runs r join pipeline_jobs j on j.id=r.job_id where r.created>=(select magazine_since from settings) and r.id=${runId}`;
     check(r && r.status !== "실행 중", "완료된 단계가 아닙니다.");
     const c = r.input.context;
     delete c.retries;

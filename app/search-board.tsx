@@ -19,9 +19,9 @@ function metric(value: number, previous?: number, digits = 0) {
 }
 export async function SearchBoard({ n }: { n: Period }) {
   const [latest] =
-    await sql`select payload->0->>'error' error,day::text from analytics_snapshots where provider='gsc' order by day desc limit 1`;
+    await sql`select payload->0->>'error' error,day::text from analytics_snapshots where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and provider='gsc' order by day desc limit 1`;
   const [data] =
-    await sql`select payload->0 report,day::text from analytics_snapshots where provider='gsc' and payload->0 ? 'queries' order by day desc limit 1`;
+    await sql`select payload->0 report,day::text from analytics_snapshots where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and provider='gsc' and payload->0 ? 'queries' order by day desc limit 1`;
   const r: Report | undefined = data?.report;
   if (!r)
     return (
@@ -31,7 +31,7 @@ export async function SearchBoard({ n }: { n: Period }) {
       </section>
     );
   const [ga] =
-    await sql`select payload,day::text from analytics_snapshots where provider='ga4' order by day desc limit 1`;
+    await sql`select payload,day::text from analytics_snapshots where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and provider='ga4' order by day desc limit 1`;
   const byId = new Map<string, Windows>(
     (ga?.payload ?? []).map((a: { id: string; windows: Windows }) => [
       a.id,

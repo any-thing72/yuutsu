@@ -49,7 +49,7 @@ function Trend({
               fill="#24644f"
             >
               <title>
-                {i + 1}일째 · {x.toFixed(1)}
+                {(i+1)+"일째 · "+x.toFixed(1)}
               </title>
             </rect>
           ),
@@ -120,7 +120,7 @@ export async function ContentBoard({ q }: { q: Record<string, string> }) {
   const ready = gaSettings();
   const hints = await contentSignals();
   const [ga] =
-    await sql`select item->'windows' windows,day::text from analytics_snapshots cross join lateral jsonb_array_elements(payload) item where provider='ga4' and item->>'id'=${pageId(0)} order by day desc limit 1`;
+    await sql`select item->'windows' windows,day::text from analytics_snapshots cross join lateral jsonb_array_elements(payload) item where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and provider='ga4' and item->>'id'=${pageId(0)} order by day desc limit 1`;
   const gaPeriod = q.period === "7" ? 7 : q.period === "90" ? 90 : 30;
   const aux = ga?.windows?.[gaPeriod]?.current;
   return (

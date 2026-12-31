@@ -50,6 +50,7 @@ try {
       await t.unsafe(readFileSync("supabase/migrations/202609090001_search_trends.sql","utf8")).simple();
     if (!(await t`select to_regclass('public.member_analytics') ready`)[0].ready)
       await t.unsafe(readFileSync("supabase/migrations/202609100001_reader_privacy.sql","utf8")).simple();
+    if (!(await t`select to_regclass('public.comments') ready`)[0].ready) await t.unsafe(readFileSync("supabase/migrations/202612310001_manazashi.sql","utf8")).simple();
     for(const name of ["202609110001_content_metrics","202609120001_daily_edition"])
       await t.unsafe(readFileSync("supabase/migrations/"+name+".sql","utf8")).simple();
   });

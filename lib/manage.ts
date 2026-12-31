@@ -138,7 +138,7 @@ export async function manage(actor: string, f: FormData) {
           await t`insert into concept_relations values(${id},${k.slice(4)},${String(s)})`;
     } else if (["collection", "collectionApprove"].includes(op)) {
       const kind = z
-        .enum(["특집", "주간", "월간", "보고서", "큐레이션"])
+        .enum(["시리즈","특집", "주간", "월간", "보고서", "큐레이션"])
         .parse(get("kind"));
       const ids = [...f.keys()]
         .filter((k) => k.startsWith("rank-") && Number(get(k)) > 0)
@@ -146,8 +146,8 @@ export async function manage(actor: string, f: FormData) {
         .map((k) => k.slice(5));
       const paid = f.has("paid");
       check(
-        !["주간", "월간"].includes(kind) || paid,
-        "주간·월간 콘텐츠는 유료로 설정하세요.",
+        !paid || !["주간", "월간"].includes(kind),
+        "연재는 무료로 설정하세요.",
       );
       if (approved) {
         check(

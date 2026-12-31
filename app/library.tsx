@@ -73,6 +73,23 @@ export async function Library({
     return (
       <div className="desk shelf">
         <h1>내 서재</h1>
+        <form action={readerAction} className="bar">
+          <label>
+            댓글 닉네임{" "}
+            <input
+              required
+              maxLength={20}
+              name="nickname"
+              defaultValue={
+                (await sql`select nickname from profiles where id=${uid}`)[0]
+                  ?.nickname
+              }
+            />
+          </label>
+          <button name="op" value="nickname">
+            변경
+          </button>
+        </form>
         {message}
         <form className="bar" action={readerAction}>
           {user?.email}
@@ -88,37 +105,44 @@ export async function Library({
           <h2>북마크</h2>
           {saved.length ? list(saved) : "저장한 기사가 없습니다."}
         </section>
-        <details><summary>회원 탈퇴</summary>
-        <form action={readerAction} className="stack">
-          <label>현재 비밀번호<input name="password" type="password" autoComplete="current-password" required /></label>
-          <label><input type="checkbox" required name="confirm" value="delete" /> 계정, 읽기 기록, 북마크와 회원 분석을 삭제합니다. 되돌릴 수 없습니다.</label>
-          <button name="op" value="close">회원 탈퇴 및 삭제</button>
-        </form></details>
+        <details>
+          <summary>회원 탈퇴</summary>
+          <form action={readerAction} className="stack">
+            <label>
+              현재 비밀번호
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            <label>
+              <input type="checkbox" required name="confirm" value="delete" />{" "}
+              계정, 읽기 기록, 북마크와 회원 분석을 삭제합니다. 되돌릴 수
+              없습니다.
+            </label>
+            <button name="op" value="close">
+              회원 탈퇴 및 삭제
+            </button>
+          </form>
+        </details>
       </div>
     );
   }
-  const concepts = page === "concepts";
-  const rows = concepts
-    ? await sql`select *,name title,definition intro from concepts where approved order by name`
-    : await sql`select * from editorial_collections where approved and (kind='월간')=${page === "books"} order by updated desc`;
+  const rows =
+    await sql`select e.*,(select count(*) from collection_articles l join published p on l.article=p.id where l.collection=e.id and not p.paid and published_at<=now()) released from editorial_collections e where approved and not paid and exists(select from collection_articles l join published p on p.id=l.article where l.collection=e.id and not p.paid and p.published_at<=now()) order by updated desc`;
   const path = "/" + page + "/";
   if (!id)
     return (
       <div className="shelf">
-        <h1 className="pageTitle">
-          {concepts
-            ? "학술 개념 사전"
-            : page === "books"
-              ? "월간 교양서"
-              : "기획 특집"}
-        </h1>
+        <h2>시리즈</h2>
         {!rows.length && <p>아직 공개된 글이 없습니다.</p>}
         {rows.map((r) => (
           <Link prefetch={false} key={r.id} className="row" href={path + r.id}>
             <h3>{r.title}</h3>
             <span>
-              {r.paid ? "유료 · " : ""}
-              {r.intro}
+              {r.serial_state} · {r.released}/{r.planned || "미정"}화 ·{r.intro}
             </span>
           </Link>
         ))}
@@ -126,58 +150,23 @@ export async function Library({
     );
   const r = rows.find((r) => r.id === id);
   if (!r) notFound();
-  const links = concepts
-    ? await sql`select article from article_concepts where concept=${id}`
-    : await sql`select article from collection_articles where collection=${id} order by position`;
-  const related = concepts
-    ? await sql`select c.*,relation from concept_relations r join concepts c on c.id=r.target where origin=${id} and approved`
-    : await sql`select c.* from collection_concepts r join concepts c on c.id=r.concept where collection=${id} and approved`;
+  const links =
+    await sql`select article,position from collection_articles join published p on p.id=article where collection=${id} and not paid and published_at<=now() order by position`;
   return (
     <article>
+      <h2>{r.title}</h2>
+      <Count id={r.id} content />
       <small>
-        {r.english || r.kind} {r.field} {r.paid ? " · 유료" : ""}
+        {r.serial_state} · {links.length} / {r.planned || "미정"}화 · 전체{" "}
+        {links.reduce((total, l) => {
+          const a = all.find((a) => a.id === l.article);
+          return total + (a?.minutes || 0);
+        }, 0)}
+        분 읽기
       </small>
-      <h1>{r.title}</h1>
-      {!concepts && (
-        <>
-          <Count id={r.id} content />
-          <small>
-            전체{" "}
-            {links.reduce((total, l) => {
-              const a = all.find((a) => a.id === l.article);
-              return total + (a?.minutes || 0);
-            }, 0)}
-            분 읽기
-          </small>
-          {r.paid && <img src={r.cover || "/print-0.webp"} alt="특집 삽화" />}
-        </>
-      )}
+      {r.cover && <img src={r.cover || "/print-0.webp"} alt="시리즈 표지" />}
       <p>{r.intro}</p>
-      {r.paid && (
-        <>
-          <h2>미리보기</h2>
-          <p>
-            {r.teaser ||
-              links
-                .map((l) => all.find((a) => a.id === l.article))
-                .find((a) => a?.locked)?.blocks[0]?.text ||
-              links
-                .map((l) => all.find((a) => a.id === l.article)?.title)
-                .join(" · ")}
-          </p>
-        </>
-      )}
-
-      {concepts && (
-        <small>
-          {(
-            await sql`select display from concept_aliases where concept=${id} and display not in (${r.name},${r.english})`
-          )
-            .map((x) => x.display)
-            .join(", ")}
-        </small>
-      )}
-      {links.length > 0 && <h2>{concepts ? "관련 기사" : "수록 기사"}</h2>}
+      <h2>목차</h2>
       {links.map((l) => {
         const a = all.find((a) => a.id === l.article);
         return (
@@ -188,6 +177,7 @@ export async function Library({
               key={a.id}
               href={"/article/" + a.id}
             >
+              {l.position && l.position + "화 · "}
               {a.title}
               {a.locked ? " · 유료" : ""}
             </Link>
@@ -195,48 +185,26 @@ export async function Library({
         );
       })}
       {r.naver_url && <NaverLink id={r.id} />}
-      {related.length > 0 && <h2>관련 개념</h2>}
-      {related.map((x) => (
-        <Link
-          prefetch={false}
-          className="row"
-          key={x.id}
-          href={"/concepts/" + x.id}
-        >
-          {x.name}　{x.relation}
-        </Link>
-      ))}
-      {r.refs && <div className="refs">참고문헌　{r.refs}</div>}
     </article>
   );
 }
 export async function Connections({ id }: { id: string }) {
   if (id.startsWith("reading-")) return null;
   const [links] = await sql`select
-    (select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name)) from article_concepts r join concepts c on r.concept=c.id where article=${id} and approved) concepts,
-    (select jsonb_agg(jsonb_build_object('id',c.id,'title',c.title,'kind',c.kind)) from collection_articles r join editorial_collections c on r.collection=c.id where article=${id} and approved) collections,
+    (select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'definition',c.definition)) from article_concepts r join concepts c on r.concept=c.id where article=${id} and approved) concepts,
     (select jsonb_build_object('reviewer',e.reviewer,'details',e.details) from expert_reviews e join articles a on e.article=a.id and e.version=a.version where a.id=${id}) review,
     (select jsonb_agg(jsonb_build_object('notice',notice,'created',created) order by created desc) from correction_records where article=${id}) fixes`;
-  const concepts: { id: string; name: string }[] = links.concepts ?? [];
-  const collections: { id: string; title: string; kind: string }[] =
-    links.collections ?? [];
+  const concepts: { id: string; name: string; definition: string }[] =
+    links.concepts ?? [];
   const review = links.review;
   const fixes: { notice: string; created: string }[] = links.fixes ?? [];
   return (
     <div className="connections">
       {concepts.map((x) => (
-        <Link prefetch={false} key={x.id} href={"/concepts/" + x.id}>
-          {x.name}
-        </Link>
-      ))}
-      {collections.map((x) => (
-        <Link
-          prefetch={false}
-          key={x.id}
-          href={(x.kind === "월간" ? "/books/" : "/features/") + x.id}
-        >
-          {x.title}
-        </Link>
+        <details key={x.id}>
+          <summary>{x.name}</summary>
+          <p>{x.definition}</p>
+        </details>
       ))}
       {review && (
         <p>

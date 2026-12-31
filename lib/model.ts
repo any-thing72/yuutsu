@@ -35,6 +35,7 @@ export const block = z
   );
 export type Block = z.infer<typeof block>;
 export type Article = {
+  date?:string; count?:number; tags?:string;
   linked?: boolean;
   minutes?: number;
   locked?: boolean;
@@ -48,16 +49,9 @@ export type Article = {
   summary?: string;
 };
 export const defaults = {
-  categories: [
-    "뇌과학",
-    "정신의학",
-    "심리학",
-    "사회와 정신건강",
-    "회복과 일상",
-  ],
-  interests:
-    "우울증, 역치하 우울증, 무쾌감, 정신적 침체, 무기력, 행동 활성화, 보상 회로, 동기와 의지, 신경가소성, 정신약리학, 인지심리학, 사회적 고립, 외로움, 정신역학, 삶의 의미",
-  query: "anhedonia AND depression",
+  categories:["뉴스","비평 이론","창작","산업","작품 발견"],
+  interests:"일본 만화, 칸 구성, 서사학, 만화상, 출판 산업",
+  query:"Japanese manga",
   limit: 20,
   daily: 3,
   publishTimes: ["08:00","13:00","19:00"],
@@ -73,7 +67,7 @@ export const defaults = {
 };
 export const stages = [
   "자료 수집",
-  "원문 확보",
+  "자료 접근 확인",
   "주제 발굴",
   "참신성 검증",
   "심층 연구",
@@ -83,10 +77,10 @@ export const stages = [
   "팩트체크",
   "X 초안",
   "지식 구조 기획",
-  "심화 특집 기획",
+  "시리즈 기획",
   "네이버 프리미엄콘텐츠 변환",
   "X 전용 후보",
   "X 문구 팩트체크",
   "주제 품질 편집",
 ];
-export const media = process.env.MEDIA_NAME || "우울 톺아보기";
+export const media = "마나자시";

@@ -32,9 +32,7 @@ export function DeferredDetail({
   const url =
     data?.url ||
     m?.sourceUrl ||
-    (data?.pmcid
-      ? "https://pmc.ncbi.nlm.nih.gov/articles/" + data.pmcid + "/"
-      : data?.doi
+    (data?.doi
         ? "https://doi.org/" + data.doi
         : "");
   return (

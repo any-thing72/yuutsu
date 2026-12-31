@@ -12,13 +12,19 @@ function publication(path: string[]) {
 }
 
 export async function generateMetadata({
-  params,
+  params,searchParams,
 }: {
   params: Promise<{ path?: string[] }>;
+ searchParams:Promise<Record<string,string>>
 }): Promise<Metadata> {
   const { path = [] } = await params;
   if (path[0] === "privacy") return { title: "개인정보처리방침 | " + media };
-  if (path[0] !== "article") return {};
+  if (path[0] !== "article"){
+    const titles:Record<string,string>={articles:"전체 기사",series:"1분 만화학 · 시리즈",policy:"댓글 및 이용정책",search:"검색",about:"소개",account:"내 서재",admin:"편집국"}
+    const category=(await searchParams).category
+    const url=siteOrigin+"/"+path.map(encodeURIComponent).join("/")+(path[0]==="articles"&&category?"?category="+encodeURIComponent(category):"")
+    return {title:(path[0]==="articles"&&category||titles[path[0]]||"MANAZASHI")+" | "+media,alternates:{canonical:url,types:{"application/rss+xml":siteOrigin+"/rss.xml"}},robots:["admin","search","account"].includes(path[0])?{index:false}:undefined}
+  }
   const article = await publication(path);
   if (!article) return { robots: { index: false } };
   const { title, description, url, date, image, category } = article;
@@ -38,7 +44,7 @@ export async function generateMetadata({
       locale: "ko_KR",
       publishedTime: date,
       section: category,
-      images: image ? [image] : [],
+      images: [image||"/manazashi.png"],
     },
   };
 }

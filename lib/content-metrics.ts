@@ -95,7 +95,7 @@ export async function loadMetrics(start: string, end: string) {
  coalesce(p.data->>'category',c.kind,'일반') as category,
  case when p.id is not null then '기사' when c.id is not null then '기획물' else '일반' end kind,
  (p.published_at at time zone 'Asia/Seoul')::date::text as published
- from audience_daily a left join published p on p.id=a.target left join editorial_collections c on c.id=a.target where a.day between ${start} and ${end} order by a.day`;
+ from audience_daily a left join published p on p.id=a.target left join editorial_collections c on c.id=a.target where a.day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and a.day between ${start} and ${end} order by a.day`;
   for (const r of data) {
     for (const k of keys) r[k] = Number(r[k] || 0);
     const index = pages.findIndex((_, i) => pageId(i) === r.target);
@@ -117,7 +117,7 @@ export async function contentSignals() {
       Math.floor(items.length / 2)
     ] || 0;
   const [latest] =
-    await sql`select payload->0->'articles' articles from analytics_snapshots where provider='gsc' and day>=${dayAt(day, -7)} and payload->0 ? 'articles' order by day desc limit 1`;
+    await sql`select payload->0->'articles' articles from analytics_snapshots where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and provider='gsc' and day>=${dayAt(day, -7)} and payload->0 ? 'articles' order by day desc limit 1`;
   const search = new Map<string, { impressions: number; ctr: number }>(
     (latest?.articles ?? []).map(
       (x: { id: string; windows: Record<number, { current: unknown }> }) => [

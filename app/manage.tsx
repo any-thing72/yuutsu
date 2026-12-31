@@ -100,7 +100,7 @@ export function ReviewTools({ id, v, p, review, records }: {
               defaultValue={p?.preview || 0}
             />
           </label>
-          {choose("risk", ["일반", "전문가 검토", "위기·도움"], p?.risk)}
+          {choose("risk", ["일반", "전문가 검토"], p?.risk)}
           <small>정책을 저장하면 공개와 기존 승인이 취소됩니다.</small>
           {button("policy", "정책 저장")}
         </Form>
@@ -207,7 +207,7 @@ export async function Manage({ tab }: { tab: string }) {
       <details key={r.id || r.proposal || "new"}>
         <summary>
           {r.proposal ? "AI 제안 · " : ""}
-          {r.name || r.title || (isConcept ? "개념 추가" : "특집 추가")}　
+          {r.name || r.title || (isConcept ? "개념 추가" : "시리즈 추가")}　
           {r.id && (r.approved ? "공개" : "초안")}
         </summary>
         {r.proposal && (
@@ -252,7 +252,7 @@ export async function Manage({ tab }: { tab: string }) {
             <>
               {choose(
                 "kind",
-                ["특집", "주간", "월간", "보고서", "큐레이션"],
+                ["시리즈", "주간", "월간", "보고서", "큐레이션"],
                 r.kind,
               )}
               {field("title", "제목", r.title)}
@@ -268,10 +268,10 @@ export async function Manage({ tab }: { tab: string }) {
                 </select>
               </label>
               {field("teaser", "공개 미리보기 (300자 이내)", r.teaser, true)}
-              {field("url", "네이버 특집 URL", r.naver_url)}
-              {tick("confirmed", "해당 특집의 실제 발행과 주소를 확인했습니다")}
+              {field("url", "네이버 시리즈 URL", r.naver_url)}
+              {tick("confirmed", "해당 시리즈의 실제 발행과 주소를 확인했습니다")}
               {field("notes", "추가 분석과 편집 메모", r.notes, true)}
-              {tick("paid", "유료 특집", r.paid)}
+              {tick("paid", "유료 시리즈", r.paid)}
               <strong>권장 순서 (빈칸은 제외)</strong>
               {articles.map((a) => (
                 <label key={a.id} className="orderLine">

@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   process:
-    if: vars.WORKER_ENABLED == '1' || (github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main' && vars.X_ENABLED != '0')
+    if: vars.MANAZASHI_READY == '1' && github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main' && (vars.WORKER_ENABLED == '1' || vars.X_ENABLED == '1')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

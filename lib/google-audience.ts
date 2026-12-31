@@ -47,6 +47,7 @@ export async function importAudience() {
     GSC_SITE_URL: site,
   } = process.env;
   const day = koreaDay();
+  const [cutover]=await sql`select (magazine_since at time zone 'Asia/Seoul')::date::text as day from settings`
   const done =
     await sql`select provider from analytics_snapshots where day=${day} and (provider='ga4' or (payload->0->>'site'=${site || ""} and payload->0 ? 'queries'))`;
   const needGa =
@@ -87,7 +88,7 @@ export async function importAudience() {
     )
       throw Error("GA4 불완전한 응답");
     if (!Array.isArray(rows)) throw Error("Google 응답 오류");
-    return rows;
+    return rows.filter((row:any)=>(provider==="ga4"?row.dimensionValues[1].value:row.keys[0].replaceAll("-",""))>=cutover.day.replaceAll("-",""));
   }
   async function collect(provider: string, url: string, body: unknown) {
     const rows = await request(provider, url, body);

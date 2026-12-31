@@ -105,7 +105,7 @@ function Compose({ p, articles }: { p: Row; articles: Row[] }) {
       </label>
       <label>
         <input type="checkbox" name="claim" defaultChecked={p.needs_check} />{" "}
-        의학적 주장·연구 결과·통계 포함
+        작품 정보·연구 결과·통계 포함
       </label>
       <small>
         전문지식형과 학술 주장은 참고 기사와 근거 대조가 필요합니다.
@@ -198,7 +198,7 @@ async function Detail({
             "verified",
             p.needs_check
               ? "원문 근거, 수치와 한계를 대조했습니다."
-              : "의학적 주장, 연구 결과, 통계가 없습니다.",
+              : "작품 정보, 연구 결과, 통계가 없습니다.",
           )}
           {button("approve", "X 발행 승인", true)}
         </ApprovalForm>
@@ -375,7 +375,7 @@ export async function XDesk({
   )
     notFound();
   if (id) {
-    const [p] = await sql`select * from x_posts where id=${id}`;
+    const [p] = await sql`select * from x_posts where updated>=(select magazine_since from settings) and id=${id}`;
     if (!p) notFound();
     body = <Detail p={p} hours={plan.hours} articles={articles} />;
   } else if (view === "settings") {
@@ -426,7 +426,7 @@ export async function XDesk({
       : { kind: plan.next };
     if (q.run) {
       const [r] =
-        await sql`select input,output from agent_runs where id=${q.run} and stage=13 and status='완료'`;
+        await sql`select input,output from agent_runs where created>=(select magazine_since from settings) and id=${q.run} and stage=13 and status='완료'`;
       const c = r?.output?.choices?.[Number(q.choice)];
       if (!c) notFound();
       p = {
@@ -442,7 +442,7 @@ export async function XDesk({
     body = <Compose articles={articles} p={p} />;
   } else if (view === "candidates") {
     const rows =
-      await sql`select j.id,j.status,j.context,j.created,j.error,r.output,r.id run from pipeline_jobs j left join agent_runs r on j.id=r.job_id where j.stage=13 order by j.created desc limit ${n}`;
+      await sql`select j.id,j.status,j.context,j.created,j.error,r.output,r.id run from pipeline_jobs j left join agent_runs r on j.id=r.job_id where j.created>=(select magazine_since from settings) and j.stage=13 order by j.created desc limit ${n}`;
     body = (
       <>
         <form className="stack" action={changeX}>
@@ -547,7 +547,7 @@ export async function XDesk({
     );
   } else {
     const rows =
-      await sql`select id,body,state,kind,posted,due,failure,needs_check,evidence->>'pass' as passed,(select status from pipeline_jobs where stage=14 and context->>'post'=x_posts.id::text and context->>'revision'=x_posts.revision::text order by created desc limit 1) as verification from x_posts where (state='발행')=${view === "history"} order by coalesce(posted,updated) desc limit ${n}`;
+      await sql`select id,body,state,kind,posted,due,failure,needs_check,evidence->>'pass' as passed,(select status from pipeline_jobs where stage=14 and context->>'post'=x_posts.id::text and context->>'revision'=x_posts.revision::text order by created desc limit 1) as verification from x_posts where updated>=(select magazine_since from settings) and (state='발행')=${view === "history"} order by coalesce(posted,updated) desc limit ${n}`;
     body = (
       <>
         {view !== "history" && <p>다음 추천 유형　{plan.next}</p>}

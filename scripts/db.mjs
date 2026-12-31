@@ -80,6 +80,7 @@ if (!(await client.query("select to_regclass('public.member_analytics') ready"))
   await client.query(readFileSync("supabase/migrations/202609100001_reader_privacy.sql", "utf8"));
 await client.query(readFileSync("supabase/migrations/202609110001_content_metrics.sql","utf8"));
 await client.query(readFileSync("supabase/migrations/202609120001_daily_edition.sql","utf8"));
+if (!(await client.query("select to_regclass('public.comments') ready")).rows[0].ready) await client.query(readFileSync("supabase/migrations/202612310001_manazashi.sql","utf8"));
 await client.end();
 if (!existsSync(".env.local"))
   writeFileSync(
@@ -88,7 +89,6 @@ if (!existsSync(".env.local"))
 LOCAL_PASSWORD=${secret()}
 SESSION_SECRET=${secret()}
 SITE_URL=http://localhost:3000
-LOCAL_PREVIEW=1
 `,
     { mode: 0o600 },
   );

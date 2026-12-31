@@ -1,4 +1,5 @@
 "use client";
+import {minute,bodyLength} from "../lib/magazine"
 import { ArticleFigure } from "./article-figure";
 import { Pending } from "./pending";
 import { useState } from "react";
@@ -71,13 +72,14 @@ export function Edit({
           onChange={(e) => set({ ...d, cover: e.target.value || null })}
         >
           <option value="">삽화 없음</option>
-          {["두 얼굴", "빈 의자", "산과 사람", "목련"].map((n, i) => (
+          {["저녁 풍경", "균등한 칸", "넓어지는 칸", "좁아지는 칸"].map((n, i) => (
             <option key={i} value={"/print-" + i + ".webp"}>
               {n}
             </option>
           ))}
         </select>
       </div>
+      {minute(d.category)&&<p role="status">1분 만화학 · 본문 {bodyLength(d.blocks)}자 / 300~500자 · 참고문헌 제외</p>}
       {d.blocks.map((b, i) => (
         <div key={i}>
           <div className="bar">

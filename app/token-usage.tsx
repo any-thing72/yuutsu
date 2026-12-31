@@ -119,7 +119,7 @@ export async function TokenUsage() {
               fill={total === null ? "#bccac3" : "#195542"}
             >
               <title>
-                {day} · {calls ? fmt(total) : "호출 없음"}
+                {day+" · "+(calls ? fmt(total) : "호출 없음")}
               </title>
             </rect>
           ))}

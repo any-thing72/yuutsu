@@ -36,3 +36,18 @@ export function DeskLink({
     </Link>
   );
 }
+
+import { useState, type ReactNode } from "react";
+
+export function DeskMenu({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <nav className="desk-menu newsroom" aria-label="편집국">
+      <button type="button" aria-controls="desk-links" aria-expanded={open}
+        onClick={() => setOpen(!open)}>{open ? "메뉴 닫기" : "편집국 메뉴"}</button>
+      <div id="desk-links" onClick={e => {
+        if ((e.target as Element).closest("a")) setOpen(false);
+      }}>{children}</div>
+    </nav>
+  );
+}

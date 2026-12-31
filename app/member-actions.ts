@@ -18,6 +18,7 @@ export async function readerAction(f: FormData) {
     } else {
       const uid = await member();
       if (!uid) throw Error("로그인하세요.");
+      if(op==="nickname"){const name=get("nickname").trim(); if(!/^[\p{L}\p{N} _-]{1,20}$/u.test(name)) throw Error(); await sql`update profiles set nickname=${name} where id=${uid}`}
       if(op==="close"&&get("confirm")==="delete")await closeAccount(uid,get("password"));
       if (["cancel", "recheck"].includes(op)) throw Error("결제 중지");
       if (op === "delete")

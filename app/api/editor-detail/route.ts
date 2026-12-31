@@ -15,9 +15,9 @@ export async function GET(req: Request) {
   }
   const [data] =
     kind === "source"
-      ? await sql`select d.path,d.sections,s.metadata,s.pmcid,s.doi from sources s left join source_documents d on d.source_id=s.id where s.id=${id}`
+      ? await sql`select d.path,d.sections,s.metadata,s.doi from sources s left join source_documents d on d.source_id=s.id where s.id=${id}`
       : kind === "run"
-        ? await sql`select input,output from agent_runs where id=${id}`
+        ? await sql`select input,output from agent_runs where created>=(select magazine_since from settings) and id=${id}`
         : [];
   if (!data) return new Response(null, { status: 404 });
   if (data.path) {

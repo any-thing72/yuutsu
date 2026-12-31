@@ -23,6 +23,7 @@ try {
       assert.ok(await links.count());
       for (const link of await links.all()) {
         const href = await link.getAttribute("href");
+        if (!(await link.isVisible())) await page.locator(".newsroom>button").tap();
         const box = await link.boundingBox();
         assert.ok(
           box.height >= 48 &&
@@ -36,10 +37,11 @@ try {
         await page.waitForURL(new URL(href, page.url()).href);
         await page
           .locator(selector + ' a[aria-current=page][href="' + href + '"]')
-          .waitFor();
+          .waitFor({state:"attached"});
       }
       if (selector.startsWith(".desk ")) {
-        await page.locator('.desk-menu a[href="/admin/x"]').tap();
+        if (!(await page.locator("#desk-links").isVisible())) await page.locator(".newsroom>button").tap();
+        await page.locator('.newsroom a[href="/admin/x"]').tap();
         await page.locator(".x-desk > .desk-menu").waitFor();
       }
     }

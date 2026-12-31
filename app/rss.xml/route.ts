@@ -66,7 +66,7 @@ export async function GET() {
 <title>${escape(media)}</title>
 <link>${escape(siteOrigin)}/</link>
 <atom:link href="${escape(siteOrigin)}/rss.xml" rel="self" type="application/rss+xml" />
-<description>우울과 정신건강을 연구로 읽는 교양 매거진</description>
+<description>일본 만화 전문 웹 매거진 마나자시 · 만화를 바라보는 새로운 시선.</description>
 <language>ko</language>
 ${items.join("\n")}
 </channel>

@@ -10,7 +10,7 @@ const triggers = {
   "전체와 하위집단": /하위|집단|군별|그룹/,
   "상관과 인과": /상관|관련|연관|인과|영향|매개|횡단/,
   "탐색과 확증": /탐색|사전\s*등록|확증|사후\s*분석/,
-  "선별과 진단": /진단|선별|절단점|컷오프/,
+  "발매와 연재 정보": /정발|연재일|발매일|발행 부수|휴재/
 };
 export const items = Object.keys(triggers) as (keyof typeof triggers)[];
 export const auditSchema = z.array(
@@ -110,7 +110,7 @@ export function auditArticle(
   for (const [id, line] of Object.entries(sentences)) {
     if (
       /간접\s*효과|매개\s*효과/.test(line) &&
-      /높을수록|낮을수록|건강할수록|점수[가이]? (?:높|낮)/.test(line) &&
+      /높을수록|낮을수록|점수[가이]? (?:높|낮)/.test(line) &&
       !comparisons.some((row) => row.sentence === id)
     )
       problems.push(id + " 조건별 척도 대조 누락");

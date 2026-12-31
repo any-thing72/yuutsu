@@ -17,9 +17,8 @@ export const timesSchema = z
       .max(24)
       .refine((a) => new Set(a).size === a.length),
   );
-export const formats = ["질문형", "연구 소개", "심화 해설"];
-export const editionGuide =
-  " edition의 형식은 권장 구성이다. 질문형은 일상 질문에 답하고 연구 소개는 새 연구의 뜻밖의 발견과 한계를, 심화 해설은 한 개념과 가능한 기제를 깊게 다룬다. 근거와 수요에 따라 바꿔도 된다. today의 질문·핵심 답·증상과 겹치지 않게 하고 다른 분류와 독자 질문을 우선한다. 분량이나 편수를 채우려 약한 근거를 택하지 않는다. 연구 대상과 적용 범위를 밝히고 관용적인 도입과 결말을 반복하지 않는다.";
+export const formats=["뉴스","1분 만화학","자유"]
+export const editionGuide="뉴스는 신선도, 1분 만화학은 장기적 가치와 정확성을 우선한다. 자유 슬롯은 산업 또는 작품 발견을 우선하고 자료가 부족하면 추가 뉴스 또는 만화학을 검토한다. 근거가 부족하면 제작하지 않는다."
 export async function queueEdition() {
   return sql.begin(async (t) => {
     const [row] =

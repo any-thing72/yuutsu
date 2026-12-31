@@ -1,6 +1,6 @@
-import {cookies} from "next/headers";
-import {pageId,sections} from "../lib/visitor";
-import {ResearchPlot} from "./research-plot";
+import { cookies } from "next/headers";
+import { pageId, sections } from "../lib/visitor";
+import { ResearchPlot } from "./research-plot";
 import { Privacy } from "./privacy";
 import { siteOrigin } from "../lib/site";
 import { ArticleLink } from "./article-link";
@@ -19,16 +19,16 @@ import { ArrowRight, Clock3, Search, ChevronRight } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Article, Block, media } from "../lib/model";
 import { sql, local, settings } from "../lib/db";
-import { preview } from "../lib/preview";
+import { Comments } from "./comments";
+import { Episode, SeriesList, Works, Press } from "./archive";
+import { menu, minute, section } from "../lib/magazine";
 const category = (name: string) =>
   "/articles?category=" + encodeURIComponent(name);
 function Brand() {
   return (
-    <Link prefetch={false} href="/" className="brand">
-      <svg viewBox="0 0 42 40" width="41" fill="currentColor" aria-hidden>
-        <path d="M20 36C16 28 1 29 1 10c13 2 19 10 19 26M22 36C26 28 41 29 41 10 28 12 22 20 22 36M21 24Q11 13 21 1Q31 13 21 24" />
-      </svg>
-      {media}
+    <Link href="/" className="brand">
+      <b>마나자시</b>
+      <span>MANAZASHI</span>
     </Link>
   );
 }
@@ -36,17 +36,20 @@ function Meta({ a }: { a: Article }) {
   return (
     <div className="meta">
       <span>
+        {minute(a.category) ? "1분 만화학 · " : ""}
         {a.category}
-        {a.paid ? " · 유료" : ""}
+        {a.count ? " · 댓글 " + a.count : ""}
       </span>
       {!a.locked && (
         <small>
           <Clock3 size={15} strokeWidth={1.7} />
-          {Math.max(
-            1,
-            a.minutes ||
-              Math.ceil(a.blocks.map((b) => b.text).join("").length / 460),
-          )}
+          {minute(a.category)
+            ? 1
+            : Math.max(
+                1,
+                a.minutes ||
+                  Math.ceil(a.blocks.map((b) => b.text).join("").length / 460),
+              )}
           분 읽기
         </small>
       )}
@@ -86,18 +89,20 @@ async function Related({
               Number(x.category === article.category),
           )
           .slice(0, 3)
-      : (await relatedCards(article.id, article.category)).map((r) => ({
-          id: r.id,
-          title: r.title,
-          category: r.category,
-          paid: r.paid,
-          locked: r.paid,
-          minutes: Number(r.minutes),
-          summary: r.summary,
-          cover: r.cover,
-          blocks: [],
-          refs: [],
-        }));
+      : (await relatedCards(article.id, article.category))
+          .filter((r) => !r.paid)
+          .map((r) => ({
+            id: r.id,
+            title: r.title,
+            category: r.category,
+            paid: r.paid,
+            locked: r.paid,
+            minutes: minute(r.category) ? 1 : Number(r.minutes),
+            summary: r.summary,
+            cover: r.cover,
+            blocks: [],
+            refs: [],
+          }));
   return cards.length ? (
     <>
       <div className="section">
@@ -199,29 +204,32 @@ export default async function Reader({
   q: Record<string, string>;
 }) {
   const [page, id] = path;
-  const sample = local && process.env.LOCAL_PREVIEW === "1";
   const detail = page === "article";
-  const demo = sample && detail && preview.some((item) => item.id === id);
-  if (detail && !demo && !z.uuid().safeParse(id).success) notFound();
+  if (detail && !z.uuid().safeParse(id).success) notFound();
   // The public projection can start immediately for anonymous readers.
-  const [{ categories }, uid, rows] = await Promise.all([
-    settings(),
+  const [uid, rows] = await Promise.all([
     member(),
-    process.env.DATABASE_URL && page !== "about" && page !== "privacy" && !demo
+    process.env.DATABASE_URL && page !== "about" && page !== "privacy"
       ? identify().then((actor) =>
           catalog(null, !!actor, detail ? id : undefined),
         )
       : [],
   ]);
-  const extra = ["account", "features", "concepts", "books"].includes(page);
+  const extra = ["account", "series"].includes(page);
   const all: Article[] = [
-    ...rows.map((r) => ({
-      ...r.data,
-      paid: r.paid,
-      linked: r.linked,
-      minutes: Number(r.minutes),
-    })),
-    ...(sample && (!detail || demo) ? preview : []),
+    ...rows
+      .filter((r) => !r.paid)
+      .map((r) => ({
+        ...r.data,
+        date: r.published_at.toLocaleDateString("ko", {
+          timeZone: "Asia/Seoul",
+        }),
+        count: Number(r.comments),
+        tags: r.tags,
+        paid: r.paid,
+        linked: r.linked,
+        minutes: minute(r.data.category) ? 1 : Number(r.minutes),
+      })),
   ];
   const a = page === "article" ? all.find((x) => x.id === id) : undefined,
     hero = all[0],
@@ -230,8 +238,10 @@ export default async function Reader({
     ? []
     : all.filter(
         (x) =>
-          (!q.category || x.category === q.category) &&
-          [x.title, x.category, ...x.blocks.map((b) => b.text)]
+          (!q.category ||
+            x.category === q.category ||
+            section(x.category) === q.category) &&
+          [x.title, x.tags, x.category, ...x.blocks.map((b) => b.text)]
             .join(" ")
             .toLowerCase()
             .includes(term.toLowerCase()),
@@ -240,7 +250,9 @@ export default async function Reader({
   if (
     (page &&
       !extra &&
-      !["privacy", "about", "articles", "article", "search"].includes(page)) ||
+      !["privacy", "policy", "about", "articles", "article", "search"].includes(
+        page,
+      )) ||
     (page === "article" && !a) ||
     path.length > (extra || page === "article" ? 2 : 1)
   )
@@ -255,10 +267,16 @@ export default async function Reader({
         <div className="wrap mast">
           <Brand />
           <nav>
-            {categories.map((n) => (
+            {menu.map((n) => (
               <Link
                 prefetch={false}
-                className={q.category === n ? "current" : ""}
+                className={
+                  (page === "series"
+                    ? "1분 만화학"
+                    : section(a?.category || q.category)) === n
+                    ? "current"
+                    : ""
+                }
                 key={n}
                 href={category(n)}
               >
@@ -275,67 +293,97 @@ export default async function Reader({
             </Link>
           </div>
         </div>
-        <div className="wrap subnav">
-          <Link prefetch={false} href="/features">
-            기획 특집
-          </Link>
-          <Link prefetch={false} href="/books">
-            월간 교양서
-          </Link>
-          <Link prefetch={false} href="/concepts">
-            개념 사전
-          </Link>
-        </div>
       </header>
-      <main className="wrap" data-editor={(await cookies()).has("editor")?"yes":undefined}>
-        {(!id || page==="concepts") && sections.includes(page||"") && <Count id={pageId(sections.indexOf(page||""))} />}
-        {extra && <Library {...{ uid, page, id, all, q }} />}
-        {!page &&
-          (hero ? (
-            <>
-              <ArticleLink
-                featured
-                paid={hero.paid}
-                id={hero.id}
-                className={"hero " + (!hero.cover ? "plain" : "")}
+      <main
+        className="wrap"
+        data-editor={(await cookies()).has("editor") ? "yes" : undefined}
+      >
+        {!id && sections.includes(page || "") && (
+          <Count id={pageId(sections.indexOf(page || ""))} />
+        )}
+        {(page === "series" ||
+          (page === "articles" && section(q.category) === "1분 만화학")) && (
+          <>
+            <h1 className="pageTitle">1분 만화학</h1>
+            <div className="tabs">
+              {["1분 만화학", "비평 이론", "창작"].map((x) => (
+                <Link
+                  className={
+                    page === "articles" && q.category === x ? "current" : ""
+                  }
+                  key={x}
+                  href={category(x)}
+                >
+                  {x === "1분 만화학" ? "전체" : x}
+                </Link>
+              ))}
+              <Link
+                className={page === "series" ? "current" : ""}
+                href="/series"
               >
-                {hero.cover && (
-                  <img fetchPriority="high" src={hero.cover} alt="" />
-                )}
-                <div>
-                  <Meta a={hero} />
-                  <h1>{hero.title}</h1>
-                  <p>
-                    {hero.summary ||
-                      hero.blocks
-                        .find((b) => b.type === "문단")
-                        ?.text.slice(0, 130)}
-                  </p>
-                  <span className="read">
-                    기사 읽기 <ArrowRight size={20} />
-                  </span>
-                </div>
-              </ArticleLink>
-              {all.length > 1 && (
-                <>
-                  <div className="section">
-                    <h2>최신 기사</h2>
-                    <Link prefetch={false} href="/articles">
-                      전체 보기 <ChevronRight size={17} />
-                    </Link>
-                  </div>
-                  <Grid items={all.slice(1, 4)} />
-                </>
+                시리즈
+              </Link>
+            </div>
+            {page === "articles" && q.category === "1분 만화학" && (
+              <SeriesList />
+            )}
+          </>
+        )}
+        {extra && <Library {...{ uid, page, id, all, q }} />}
+        {!page && (
+          <section className="opening">
+            <div>
+              <small>일본 만화 전문 웹 매거진</small>
+              <h1>
+                만화를 바라보는
+                <br />
+                새로운 시선<span>.</span>
+              </h1>
+              {hero ? (
+                <Link className="read" href={"/article/" + hero.id}>
+                  {hero.title}
+                  <ArrowRight size={20} />
+                </Link>
+              ) : (
+                <p>첫 기사를 준비하고 있습니다.</p>
               )}
-            </>
-          ) : (
-            <p className="py-24">아직 발행된 기사가 없습니다.</p>
-          ))}
+            </div>
+            <img
+              src="/neighborhood.webp"
+              width="1536"
+              height="1024"
+              fetchPriority="high"
+              alt="햇살이 비치는 일본 주택가의 골목 · AI 편집 삽화"
+            />
+          </section>
+        )}
+        {!page && hero && (
+          <>
+            {menu.map((n) => {
+              const items = all.filter((x) => section(x.category) === n);
+              return items.length ? (
+                <section key={n}>
+                  <div className="section">
+                    <h2>{n}</h2>
+                    <Link href={category(n)}>전체 보기 →</Link>
+                  </div>
+                  <Grid items={items.slice(0, 3)} />
+                </section>
+              ) : null;
+            })}
+          </>
+        )}
         {(page === "articles" || page === "search") && (
           <>
-            <h1 className="pageTitle">
-              {page === "search" ? "기사 검색" : q.category || "전체 기사"}
-            </h1>
+            {section(q.category) !== "1분 만화학" && (
+              <h1 className="pageTitle">
+                {page === "search"
+                  ? "통합 검색"
+                  : menu.includes(q.category)
+                    ? q.category
+                    : "전체 기사"}
+              </h1>
+            )}
             {page === "search" && (
               <form className="search">
                 <input
@@ -404,6 +452,14 @@ export default async function Reader({
               <Count id={a.id} content />
 
               <h1>{a.title}</h1>
+              <div className="dateline">
+                {a.date} 발행{" "}
+                <Clip
+                  label="기사 주소"
+                  text={siteOrigin + "/article/" + a.id}
+                />
+              </div>
+              <Press id={a.id} />
               {a.locked && <small>미리보기 · 전체 {a.minutes}분 읽기</small>}
               {a.cover && (
                 <img fetchPriority="high" src={a.cover} alt="편집 삽화" />
@@ -434,55 +490,59 @@ export default async function Reader({
                 </div>
               )}
               <Suspense fallback={null}>
+                <Works id={a.id} />
+                <Episode id={a.id} />
                 <Connections id={a.id} />
               </Suspense>
             </article>
             <Suspense fallback={null}>
               <Related article={a} items={all} />
+              <Comments article={a.id} uid={uid} q={q} />
             </Suspense>
           </>
         )}
         {page === "privacy" && <Privacy uid={uid} result={q.result} />}
-        {page === "about" && (
+        {page === "policy" && (
           <article>
-            <h1 id="intro">{media}</h1>
+            <h1>댓글 및 이용정책</h1>
             <p>
-              우울과 정신건강에 관한 연구를 한 번에 한 가지 질문으로 읽는 디지털
-              교양 매거진입니다.
+              비회원도 질문과 의견을 남길 수 있습니다. 결말과 주요 반전은
+              스포일러로 표시하세요. 개인정보, 광고 링크, 반복 게시, 차별과
+              괴롭힘, 무단 복제는 금지합니다.
             </p>
             <p>
-              통계학을 전공한 독립 미디어 편집자가 운영합니다. 운영자는
-              의료인이나 정신건강 치료 전문가가 아닙니다.
+              신고와 스팸 의심 표시는 편집국이 직접 검토합니다. 위반 시
+              숨김·삭제 또는 7일 작성 제한을 적용할 수 있습니다. 이의 신청과
+              이미지 삭제 요청은 개인정보처리방침의 연락처로 받습니다.
+            </p>
+            <p>
+              비회원은 작성 비밀번호로, 회원은 로그인 후 관리하세요. 탈퇴 전
+              필요한 댓글을 삭제하세요. 공감은 최근 30일 기준입니다.
+            </p>
+          </article>
+        )}
+        {page === "about" && (
+          <article>
+            <h1 id="intro">
+              마나자시 <small lang="ja">まなざし</small>
+            </h1>
+            <p>만화를 바라보는 새로운 시선.</p>
+            <p>
+              마나자시는 일본 만화의 표현과 문화, 출판 산업을 다루는 한국어 웹
+              매거진입니다. 한 칸에 담긴 시간부터 한 권이 독자에게 닿기까지,
+              만화를 읽고 만드는 사람들의 질문을 따라갑니다.
             </p>
             <h2 id="principles">편집 원칙</h2>
             <p>
-              논문과 전문서적에서 잘 알려지지 않은 개념을 찾습니다. 연구가
-              확인한 사실과 아직 알 수 없는 부분을 구분하고, 독자가 근거를 직접
-              확인할 수 있도록 출처를 밝힙니다.
+              일본과 한국의 공식 발표, 연구서와 공개 문헌을 대조합니다. 확인한
+              사실과 해석을 구분하고 자료와 한계를 밝힙니다. 소개 자료만 본
+              작품은 그렇게 표시합니다.
             </p>
             <p>
-              자료 조사와 초안 작성, 삽화 제작에 AI를 활용합니다. 운영자가
-              검토하고 승인한 글만 발행합니다. AI 검증은 의료 전문가의 감수를
-              대신하지 않습니다.
+              AI를 자료 정리와 집필, 검증에 활용하며 편집자가 승인한 버전만
+              발행합니다. 이미지 이용 범위와 권리자를 확인하고 오류를 발견하면
+              다시 검증한 뒤 정정합니다.
             </p>
-            <h2>검증과 정정</h2>
-            <p>
-              연구 설계와 표본, 측정 방법, 불확실성, 정정과 철회 여부를
-              살핍니다. 주요 주장을 원문과 대조하고 서로 다른 연구에서 결론이
-              엇갈리는 지점을 설명합니다.
-            </p>
-            <p>
-              전문가 감수를 거친 글에는 감수자와 검토 범위를 표시합니다. 별도
-              표시가 없는 글에는 전문가 감수가 없습니다. 중대한 오류는 공개를
-              중단하고 재검증한 뒤 정정 내용과 날짜를 기사에 남깁니다.
-            </p>
-            <h2>글과 자료의 이용</h2>
-            <p>
-              링크 공유와 출처를 밝힌 적법한 인용을 환영합니다. 전문 복제와
-              재배포는 별도 허가가 필요합니다. 인용한 논문과 그림에는 각
-              원저작자의 이용 조건이 적용됩니다.
-            </p>
-            <p>개인별 진단이나 치료 조언을 제공하지 않습니다.</p>
           </article>
         )}
       </main>
@@ -492,9 +552,9 @@ export default async function Reader({
             {media}
           </Link>
           <small>
-            © {new Date().getFullYear()} {media}
+            © {new Date().getFullYear()} {media} ·{" "}
+            <span lang="ja">まなざし</span>
           </small>
-          {sample && <small>로컬 미리보기용 예시 글 포함</small>}
         </div>
         <div
           className="footer-links"
@@ -505,8 +565,9 @@ export default async function Reader({
             소개
           </Link>
           <Link prefetch={false} href="/about#principles">
-            편집 원칙
+            편집 원칙 읽기
           </Link>
+          <Link href="/policy">댓글 및 이용정책</Link>
           <Link prefetch={false} href="/privacy">
             개인정보처리방침
           </Link>

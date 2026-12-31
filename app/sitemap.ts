@@ -8,15 +8,13 @@ export const dynamic = "force-dynamic";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const paths = ["/", "/articles", "/about"];
   if (process.env.DATABASE_URL) {
-    paths.push("/features", "/books", "/concepts");
+    paths.push("/series","/policy",...["뉴스","1분 만화학","비평 이론","창작","산업","작품 발견"].map(n=>"/articles?category="+encodeURIComponent(n)));
     const rows = await sql<{ path: string }[]>`
       select '/article/' || id as path from published
         where ${publicArticle}
       union all
-      select '/concepts/' || id from concepts where approved
-      union all
-      select (case when kind = '월간' then '/books/' else '/features/' end) || id
-        from editorial_collections where approved and not paid
+      select '/series/' || id
+        from editorial_collections e where approved and not paid and exists(select from collection_articles l join published p on p.id=l.article where l.collection=e.id and not p.paid and p.published_at<=now())
       order by path
     `;
     for (const row of rows) paths.push(row.path);

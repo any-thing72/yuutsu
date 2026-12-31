@@ -37,6 +37,7 @@ global.fetch = async (url, init) => {
     u.includes("metadataPrefix=pmc")
   )
     return new Response(null, { status: 404 });
+  if (u.includes("api.crossref.org")) return Response.json({message:{items:testRecords.map(r=>({DOI:r.doi,title:[r.title]}))}})
   if (u.includes("eutils"))
     return ok
       ? Response.json({ esearchresult: { idlist: ["1", "2"] } })
@@ -131,6 +132,9 @@ test("research to reviewed release and independent X approval", async () => {
   await sql`update settings set data='{"enabled":true}'`;
   await enqueue(0, 8, {});
   const { ids } = await advance();
+  assert.equal(ids.length,2)
+  await sql`update sources set metadata=metadata||'{"reviewed":true}' where id in ${sql(ids)}`
+  await sql`update source_documents set access='일부 본문 확보',sections='[{"heading":"Results","text":"Evidence fixture"}]' where source_id in ${sql(ids)}`
   await advance();
   await advance({
     ids,
@@ -144,7 +148,7 @@ test("research to reviewed release and independent X approval", async () => {
   await advance({ analysis: "test", limitations: "test", sufficient: true, selected: ids.map((id:string)=>({id,contribution:"answer"})) });
   const article = {
     title: "Test",
-    category: "심리학",
+    category: "산업",
     blocks: [{ type: "문단" as const, text: "Test." }],
     refs: ids.map((id: string) => ({ id, location: "Results" })),
   };
@@ -384,11 +388,11 @@ test("paid projection, anonymous RLS and expert review guard", async () => {
   await sql`insert into profiles(id,email) values(${uid},'one@example.org'),(${other},'two@example.org')`;
   for (const id of [paid, free]) {
     const title = id === paid ? "검증용 심화 기사" : "검증용 무료 기사";
-    await sql`insert into articles(id,title,category,status) values(${id},${title},'심리학','발행')`;
+    await sql`insert into articles(id,title,category,status) values(${id},${title},'산업','발행')`;
     const data = {
       id,
       title,
-      category: "심리학",
+      category: "산업",
       refs: [],
       blocks: [
         { type: "문단", text: "공개 소개" },
@@ -412,7 +416,7 @@ test("paid projection, anonymous RLS and expert review guard", async () => {
   assert.equal(single.length,1);
   assert.equal(single[0].data.blocks.length,1);
   assert.equal((await catalog(null,false,crypto.randomUUID())).length,0);
-  const cards=await relatedCards(free,"심리학");
+  const cards=await relatedCards(free,"산업");
   assert.equal(cards.find(r=>r.id===paid)?.summary,null);
   assert.ok(!JSON.stringify(cards).includes("secret-content-4829"));
   for (const role of ["anon", "authenticated"]) {
@@ -495,7 +499,7 @@ test("concept reuse, aliases, merge and curated order", async () => {
   const issue = {
     id: feature,
     title: "테스트 특집",
-    kind: "주간",
+    kind: "특집",
     paid: "on",
     notes: "test",
     reviewed: "on",
@@ -550,12 +554,12 @@ test("concept, weekly and monthly planning stay private with review jobs and mon
     ids: [],
     aliases: [],
   });
-  const refs = (await sql`select id from sources where pmid is not null`).map(
+  const refs = (await sql`select id from sources where doi like '10.0000/test%'`).map(
     (s) => ({ id: s.id, location: "Results" }),
   );
   const chapter = {
     title: "특집 초안",
-    category: "심리학",
+    category: "산업",
     blocks: [{ type: "문단", text: "test" }],
     refs,
   };
@@ -665,7 +669,7 @@ test("approved Korean packages preserve text, split visuals, cache, batch, refre
   const article = {
     title: "발행 패키지 한글 검증",
     cover: "/print-1.webp",
-    category: "심리학",
+    category: "산업",
     refs: [{ id: ref.id, location: "표 1과 결과 문단" }],
     blocks: [
       { type: "소제목", text: "측정 기준" },
@@ -783,11 +787,11 @@ test("X independent safety, duplication, ratio, approval, ambiguous delivery and
   );
   const args = { kind: "공감형", body: noteBody };
   for (const body of [
-    "외로움은 우울증의 증거다",
-    "나는 영원히 쓸모없다",
+    "올해 정발 확정",
+    "반드시 사야 하는 책",
     "연구에 따르면 13%다.",
     "https://example.org 같이 읽어요.",
-    "하루가 빨리 끝났으면 좋겠는데 내일이 특별히 기다려지는 것도 아닌 날이 있다.",
+    "대사가 끊긴 뒤에야 배경이 눈에 들어온다.",
   ])
     await assert.rejects(doX("save", { ...args, body }));
   const [before] = await sql`select count(*) n from pipeline_jobs`;
@@ -857,11 +861,11 @@ test("X one low-cost candidate call, filtering, source-free editing, no automati
   );
   await advance({
     choices: [
-      "계획을 짤 때와 그날 아침에 하고 싶은 일이 왜 다를까?",
-      "알림은 꺼 두고도 왜 자꾸 새 메시지를 확인할까?",
+      "페이지를 넘길 때 장면의 시간은 얼마나 흘렀을까?",
+      "말풍선의 모양만 바꿔도 목소리가 다르게 들릴까?",
       noteBody,
       "나는 어제 슬펐을까?",
-      "절망은 영원히 계속될까?",
+      "무단 번역본을 찾아볼까?",
     ].map((text) => ({
       text,
       safe: true,
@@ -994,7 +998,7 @@ test("article-based X drafts with research still require a fresh check after edi
   const { article: id } = await sql.begin((t) =>
     save(t, {
       title: "X 검증 원고",
-      category: "심리학",
+      category: "산업",
       blocks: [{ type: "문단", text: "연구 대상은 누구일까?" }],
       refs: [{ id: src.source_id, location: "Results" }],
     }),
@@ -1154,14 +1158,14 @@ test("manual full run keeps processing after a timeout and stops before AI if no
     await step();
     const [failed] =
       await sql`select status,error from pipeline_jobs order by created desc limit 1`;
-    assert.equal(attempts, 6);
+    assert.equal(attempts, 0); // Legacy medical retrieval must not run in the magazine worker.
     assert.equal(failed.status, "실패");
-    assert.match(failed.error, /응답 시간 초과/);
+    assert.match(failed.error, /활용 가능한 본문/);
     await enqueue(1, 1, { ids: [a, b] });
     await advance();
     const [result] =
       await sql`select access from source_documents where source_id=${b}`;
-    assert.equal(result.access, "전문 확보");
+    assert.equal(result, undefined);
   } finally {
     global.fetch = original;
   }
@@ -1392,7 +1396,7 @@ test("worker interruption and malformed X responses recover without posting or r
   const [pending] = await sql`select * from pipeline_jobs where id=${job.id}`;
   assert.equal(pending.status,"대기");
   assert.equal(pending.context.retries[13],2);
-  const lines = ["마음 한켠에 남은 낯섦이 자리한다.", "계획을 짤 때와 그날 아침에 하고 싶은 일이 왜 다를까?", "답장을 미루다 보니 이제는 늦은 이유부터 써야 한다.", "모처럼 일찍 퇴근해 놓고 집 앞 벤치에 한참 앉아 있었다."];
+  const lines = ["마음 한켠에 남은 낯섦이 자리한다.", "페이지를 넘길 때 장면의 시간은 얼마나 흘렀을까?", "답장을 미루다 보니 이제는 늦은 이유부터 써야 한다.", "모처럼 일찍 퇴근해 놓고 집 앞 벤치에 한참 앉아 있었다."];
   ai = {choices:lines.map(text=>({text,claim:false,safe:true,novel:true,reason:"test",link:"none"}))};
   await step(n=>failures.push(n),job.id);
   const [done] = await sql`select j.status,j.error,r.output from pipeline_jobs j join agent_runs r on j.id=r.job_id where j.id=${job.id} and r.status='완료'`;
@@ -1416,7 +1420,7 @@ import { insertVisual } from "../lib/pipeline";
 test("visuals are optional, placed in the draft once and reject unsupported numbers and sources", () => {
   const draft = {
     title: "순서",
-    category: "심리학",
+    category: "산업",
     blocks: [
       { type: "문단" as const, text: "설문" },
       { type: "문단" as const, text: "결론" },
@@ -1473,7 +1477,7 @@ test("one study can reach review, but a tangential ending returns to editing", a
   assert.deepEqual(improved.ids,[id]);
   await advance(ratings);
   await advance({analysis:"design",limitations:"sample",sufficient:true,selected:[{id,contribution:"method"}]});
-  const article={title:"What did the measurement capture?",category:"심리학",blocks:[{type:"문단",text:"Answer."}],refs:[{id,location:"Methods"}]};
+  const article={title:"What did the measurement capture?",category:"산업",blocks:[{type:"문단",text:"Answer."}],refs:[{id,location:"Methods"}]};
   const draft=await advance({...article,comparison});
   const feedback={pass:true,focused:true,answersTitle:true,issues:[],readability:"ok",reason:"ok",
       sensitive:false,help:false,checks,claims:[titleClaim,{sentence:"S1",quote:"P1",supported:true,kind:"관찰"}]};
@@ -1494,7 +1498,7 @@ test("one study can reach review, but a tangential ending returns to editing", a
 
 test("protected editing preserves ranges, instrument names, units and references", async () => {
   const {applyProtectedEdit} = await import("../lib/pipeline");
-  const original = {title:"면담",category:"심리학",blocks:[
+  const original = {title:"면담",category:"산업",blocks:[
     {type:"문단" as const,text:"18-35세 45명(80% 여성), HRSD-17"},
     {type:"문단" as const,text:"표본(N=45)"},
     {type:"문단" as const,text:"말의 양을 보았다."}
@@ -1521,7 +1525,7 @@ test("an overlapping draft is discarded before save even after a perfect topic s
   await advance({...pitch,question:"실제로 다른 질문인가?"});
   await advance(ratings);
   await advance({analysis:"method",limitations:"sample",sufficient:true,selected:[{id,contribution:"method"}]});
-  const state=await advance({title:"말의 양과 억양",category:"심리학",blocks:[{type:"문단",text:"같은 발견"}],refs:[{id,location:"Methods"}],comparison:{...comparison,newFinding:""}});
+  const state=await advance({title:"말의 양과 억양",category:"산업",blocks:[{type:"문단",text:"같은 발견"}],refs:[{id,location:"Methods"}],comparison:{...comparison,newFinding:""}});
   assert.equal(state.attempts.length,2);
   assert.equal(state.article,undefined);
   assert.match(state.attempts[1].reason,/중복/);
@@ -1547,7 +1551,7 @@ test("statistical audit requires cited checks, title and signed evidence", () =>
 test("research plots reject invented statistics and inverted confidence limits",async()=>{
   const {insertVisual}=await import("../lib/pipeline");
   const id=crypto.randomUUID();
-  const article={title:"질문",category:"심리학",blocks:[{type:"문단" as const,text:"차이가 있었다."}],refs:[{id,location:"Table 1"}]};
+  const article={title:"질문",category:"산업",blocks:[{type:"문단" as const,text:"차이가 있었다."}],refs:[{id,location:"Table 1"}]};
   const source=[{id,sections:[{text:"95% CI, −.25 (−.35 to −.15), .12"}]}];
   const visual={type:"막대그래프",after:1,sources:[id],unit:"계수",direction:"높을수록 증가",rows:[
     {label:"가",value:-.25,low:-.35,high:-.15},{label:"나",value:.12,low:null,high:null}]};

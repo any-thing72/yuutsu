@@ -1,3 +1,4 @@
+import {Studio,SourceDesk,Images} from "./studio";
 import { Analytics } from "./analytics";
 import { z } from "zod";
 import { Pending } from "./pending";
@@ -6,7 +7,7 @@ import { DeferredDetail } from "./deferred-detail";
 import { ApprovalForm } from "./approval-form";
 import { manualEligible } from "../lib/editor";
 import { SettingsForm } from "./settings-form";
-import { DeskLink } from "./desk-link";
+import { DeskLink, DeskMenu } from "./desk-link";
 import { XDesk } from "./x-desk";
 import { Batch } from "./clipboard";
 import { Manage, ReviewTools } from "./manage";
@@ -20,9 +21,10 @@ import { Naver, XRecord } from "./manage";
 import { Copy, Edit } from "./edit";
 const menu: Record<string, string> = {
   "": "검토 대기함",
+  overview:"운영 현황",series:"시리즈",entities:"작품·작가",comments:"댓글 관리",
   topics: "주제 후보",
-  concepts: "학술 개념",
-  collections: "특집·교양서",
+  concepts: "만화학 개념",
+  collections: "연재 기획",
   analytics: "방문·검색 트렌드 분석",
   sales: "독자·판매 기록",
   sources: "자료 라이브러리",
@@ -34,7 +36,7 @@ const menu: Record<string, string> = {
 };
 const names: Record<string, string> = {
   categories: "카테고리",
-  interests: "연구 관심 분야",
+  interests: "취재 분야",
   query: "영문 검색식",
   limit: "회당 수집 수",
   daily: "하루 기사 목표와 웹 발행 한도 (1~3편)",
@@ -166,7 +168,7 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
     coalesce((select jsonb_agg(r) from (select version from naver_packages p where article=${id} and not exists(select 1 from exportable_naver e where e.article_id=p.article and e.revision=p.revision and e.version=p.version)) r), '[]') as packages,
     coalesce((select jsonb_agg(r) from (select s.id,s.title,s.doi,d.access,d.rights from sources s join article_citations c on s.id=c.source_id left join source_documents d on d.source_id=s.id where article_id=${id} order by position) r), '[]') as refs,
     coalesce((select jsonb_agg(r) from (select result from fact_checks where article_id=${id} and version=${v} order by created desc limit 1) r), '[]') as facts,
-    coalesce((select jsonb_agg(r) from (select c.claim->>'sentence' sentence, c.claim->>'quote' quote, c.claim->>'location' location,s.pmcid from article_claims c join article_citations r on r.article_id=c.article_id and r.source_id::text=c.claim->>'id' join sources s on s.id=r.source_id where c.article_id=${id} and c.version=${v} and c.claim->>'source'='editorial-crosscheck' order by r.position,location) r), '[]') as checks,
+    coalesce((select jsonb_agg(r) from (select c.claim->>'sentence' sentence, c.claim->>'quote' quote, c.claim->>'location' location,s.title,s.metadata->>'sourceUrl' url from article_claims c join article_citations r on r.article_id=c.article_id and r.source_id::text=c.claim->>'id' join sources s on s.id=r.source_id where c.article_id=${id} and c.version=${v} and c.claim->>'source'='editorial-crosscheck' order by r.position,location) r), '[]') as checks,
     coalesce((select jsonb_agg(r) from (select * from readability_reviews where article_id=${id} order by created desc limit 1) r), '[]') as reviews,
     coalesce((select jsonb_agg(r) from (select version,channel,revoked,created,snapshot->>'reviewMode' as mode from editorial_approvals where article_id=${id} order by created desc) r), '[]') as approvals,
     coalesce((select jsonb_agg(r) from (select * from channel_posts where article_id=${id} and channel='x') r), '[]') as posts,
@@ -239,7 +241,7 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
         </b>
         {pending && !canSkip && (
           <small>
-            이 버전의 주장과 인용을 논문 원문과 대조합니다. 통과하면 직접 웹
+            이 버전의 주장과 인용을 근거 자료와 대조합니다. 통과하면 직접 웹
             승인을 할 수 있어요.
           </small>
         )}
@@ -249,6 +251,7 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
             {controls("web")}
           </>
         )}
+        <Images id={id}/>
         <ReviewTools id={id} v={v} p={access} review={review} records={records} />
         <h2>근거 자료</h2>
         {refs.map((r) => (
@@ -270,17 +273,13 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
                   {checks
                     .filter((c) => c.sentence === sentence)
                     .map((c) => (
-                      <section key={c.pmcid + c.location}>
+                      <section key={c.title + c.location}>
                         <a
                           target="_blank"
                           rel="noreferrer"
-                          href={
-                            "https://pmc.ncbi.nlm.nih.gov/articles/" +
-                            c.pmcid +
-                            "/"
-                          }
+                          href={c.url||undefined}
                         >
-                          {c.pmcid} · {c.location}
+                          {c.title} · {c.location}
                         </a>
                         <p lang="en" className="break-normal">
                           {c.quote}
@@ -463,7 +462,7 @@ export default async function Desk({
   const n = Math.max(1, Math.min(1000, Math.floor(Number(q.limit)) || 20));
   let content,
     more = false;
-  if (tab === "analytics") content = <Analytics period={q.period} q={q} />;
+  if (["overview","comments","series","entities"].includes(tab))content=<Studio tab={tab} q={q} />;else if (tab === "analytics") content = <Analytics period={q.period} q={q} />;
   else if (tab === "x") content = <XDesk id={id} q={q} n={n} />;
   else if (["concepts", "collections", "sales"].includes(tab))
     content = <Manage tab={tab} />;
@@ -497,12 +496,14 @@ export default async function Desk({
     content = (
       <>
         <div className="bar">
-          <Run range="0-1">논문 수집</Run>
+          <Run range="0-1">서지 수집</Run>
           <Run range="2-8">보관 자료로 기사 제작</Run>
+          <SourceDesk/>
           <Run range="2-3">주제 발굴</Run>
         </div>
         <details>
-          <summary>자료 추가</summary>
+
+          <summary>자료 파일 추가</summary>
           <form action={act} className="stack">
             <Pending />
             <Fields id="" back="/admin/sources" />
@@ -585,14 +586,14 @@ export default async function Desk({
   } else if (tab === "runs") {
     const rows =
       await sql`select j.*,coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'stage',r.stage,'status',r.status,'cost',r.cost,'error',r.error) order by r.created) from agent_runs r where r.job_id=j.id),'[]') runs
-      from (select id,stage,status,created,error from pipeline_jobs order by created desc limit ${n}) j order by j.created desc`;
+      from (select id,stage,status,created,error from pipeline_jobs where created>=(select magazine_since from settings) order by created desc limit ${n}) j order by j.created desc`;
     more = rows.length === n;
     content = (
       <>
         <div className="bar">
           <Link prefetch={false} href="/admin/analytics#tokens">토큰 사용량</Link>
-          <Run range="0-8">전체 실행</Run>
-          <Run range="0-1">논문 수집</Run>
+          <details><summary>자동 제작</summary><Run range="0-8">수집부터 검증까지 실행</Run></details>
+          <Run range="0-1">서지 수집</Run>
           <Run range="2-8">보관 자료로 기사 제작</Run>
           <Link prefetch={false} href="/admin/runs">
             새로고침
@@ -628,18 +629,18 @@ export default async function Desk({
     );
   } else if (["", "published", "channels"].includes(tab)) {
     const rows =
-      await sql`select a.*,(select due from publication_jobs where article_id=a.id and channel='web' and status='예약' limit 1) scheduled,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by updated desc limit ${n}`;
+      await sql`select a.*,(select due from publication_jobs where article_id=a.id and channel='web' and status='예약' limit 1) scheduled,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by case when ${tab}='' and status in ('검토 대기','수동 검토','수정 요청','승인') then 0 else 1 end,updated desc limit ${n}`;
     // Bound the inbox payload to one ready manuscript, even on long lists.
     const current = !tab && rows.find(r => ["검토 대기", "승인", "수동 검토", "수정 요청"].includes(r.status));
     more = rows.length === n;
     content = (
       <>
         {!tab && (
-          <div className="bar">
+          <div className="bar inbox-actions">
             <Link prefetch={false} href="/admin/edit/new">
               새 원고
             </Link>
-            <Run range="0-8">전체 실행</Run>
+            <details><summary>자동 제작</summary><Run range="0-8">수집부터 검증까지 실행</Run></details>
           </div>
         )}
         {tab === "channels" && (
@@ -649,12 +650,12 @@ export default async function Desk({
               .map((r) => ({ title: r.title, value: r.id + ":" + r.revision }))}
           />
         )}
-        {!rows.length && <p>표시할 기사가 없습니다.</p>}
+        {!rows.length && <p>{tab ? "표시할 기사가 없습니다." : "검토할 원고가 없습니다."}</p>}
         {rows.map((r) => current === r ? (
-          <details className="inbox-review" key={r.id} open={r.status === "승인"}>
+          <details className="inbox-review" key={r.id}>
             <summary className="row">
               <strong>{r.title}</strong>
-              <span>{r.scheduled?"예약 · "+when(r.scheduled):r.status} · 여기서 원고 열기</span>
+              <span>{r.scheduled?"예약 · "+when(r.scheduled):r.status}</span>
             </summary>
             <InboxReview id={r.id} />
           </details>
@@ -740,17 +741,19 @@ export default async function Desk({
     );
   } else notFound();
   return (
-    <main className="wrap desk">
-      <div className="bar desk-menu" role="navigation" aria-label="편집국">
+    <main className="wrap desk workspace">
+      <DeskMenu key={tab}>
         <DeskLink href="/">{media}</DeskLink>
-        {Object.entries(menu).map(([k, v]) => (
-          <DeskLink
-            key={k}
-            active={tab === k}
-            href={k ? "/admin/" + k : "/admin"}
-          >
-            {v}
-          </DeskLink>
+        {Object.entries({
+          원고: ["", "topics", "sources"],
+          기획: ["series", "collections", "entities", "concepts"],
+          발행: ["channels", "x", "published"],
+          독자: ["comments", "analytics", "sales"],
+          운영: ["overview", "runs", "settings"],
+        }).map(([group, keys]) => (
+          <div key={group}><strong>{group}</strong>
+            {keys.map(k => <DeskLink key={k} active={tab === k} href={k ? "/admin/" + k : "/admin"}>{menu[k]}</DeskLink>)}
+          </div>
         ))}
         <form action={act}>
           <Pending />
@@ -758,8 +761,9 @@ export default async function Desk({
             로그아웃
           </button>
         </form>
-      </div>
-      <h1>{menu[tab] || "기사 검토"}</h1>
+      </DeskMenu>
+      <div className="desk-page">
+      <h1>{menu[tab] || (id === "new" ? "새 원고" : "기사 검토")}</h1>
       {error}
       {content}
       {more && (
@@ -767,6 +771,7 @@ export default async function Desk({
           더 보기
         </Link>
       )}
+      </div>
     </main>
   );
 }

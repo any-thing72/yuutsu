@@ -28,7 +28,7 @@ export async function verified(t: Tx, id: string, v: number) {
       f?.result.pass,
     "현재 원고의 검증이 필요합니다.",
   );
-  check(!(f.result.help && p?.paid), "의료 이용 정보는 무료로 공개하세요.");
+  check(!(f.result.help && p?.paid), "필수 정보는 무료로 공개하세요.");
   if (f.result.sensitive || p?.risk === "전문가 검토")
     check(
       (

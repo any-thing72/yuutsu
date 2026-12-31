@@ -1,7 +1,7 @@
 {
   "name": "yuutsu",
   "version": "1.0.0",
-  "description": "우울 톺아보기 편집국과 공개 매거진",
+  "description": "마나자시 편집국과 공개 매거진",
   "scripts": {
     "test": "node --env-file=.env.local scripts/test.mjs",
     "dev": "next dev --webpack",
@@ -10,7 +10,7 @@
     "db": "node scripts/db.mjs",
     "worker": "tsx --env-file-if-exists=.env.local scripts/worker.ts",
     "screens": "node --env-file=.env.local tests/screens.mjs",
-    "issue": "tsx --env-file-if-exists=.env.local scripts/issue.ts"
+    "providers": "node --import tsx scripts/check-providers.mjs"
   },
   "repository": {
     "type": "git",

@@ -1,7 +1,9 @@
+import {cleanup} from "../lib/comments";
 import { tick, dispatchNote } from "../lib/dispatch";
 import { sql } from "../lib/db";
 if (!process.env.DATABASE_URL) throw Error("DATABASE_URL 설정 필요");
 try {
+  await cleanup();
   if (process.env.X_POST_ID) {
     const id = process.env.X_POST_ID;
     if (!(await dispatchNote(id)))

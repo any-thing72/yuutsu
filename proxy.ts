@@ -21,6 +21,7 @@ export async function proxy(req: NextRequest) {
     if (r.hits === 1) await sql`delete from request_counts where expires<now()`;
   }
   const response = NextResponse.next();
+  const images=(process.env.PRESS_ORIGINS||"").split(",").map(x=>x.trim()).filter(x=>/^https:\/\/[a-z0-9.-]+$/i.test(x)).join(" ");
   response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("Referrer-Policy", "same-origin");
   if (
@@ -29,7 +30,7 @@ export async function proxy(req: NextRequest) {
   ) {
     response.headers.set(
       "Content-Security-Policy",
-      "connect-src 'self'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; frame-src 'self'",
+      "connect-src 'self'; img-src 'self' data: blob: "+images+"; script-src 'self' 'unsafe-inline'; frame-src 'self'",
     );
   }
   return response;

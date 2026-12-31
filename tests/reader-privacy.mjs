@@ -38,12 +38,12 @@ try {
   const first = load(await rss.text(), { xml: true })("item link")
     .first()
     .text();
-  const path = new URL(first).pathname;
-  assert.match(path, /^\/article\/[a-f0-9-]+$/);
+  const path = first?new URL(first).pathname:"/";
+  if(first)assert.match(path, /^\/article\/[a-f0-9-]+$/);
   const id = path.split("/").at(-1);
   const map = await context.request.get(base + "/sitemap.xml");
   assert.equal(map.status(), 200);
-  assert.ok((await map.text()).includes(first));
+  if(first)assert.ok((await map.text()).includes(first));
   const verifyFooter = async () => {
     assert.equal(await page.locator('header a[href^="/about"]').count(), 0);
     for (const href of [
@@ -59,9 +59,7 @@ try {
         href,
       );
     for (const href of [
-      "/features",
-      "/books",
-      "/concepts",
+
       "/account",
       "/search",
     ])
@@ -74,7 +72,7 @@ try {
       await page
         .locator('link[rel=alternate][type="application/rss+xml"]')
         .getAttribute("href"),
-      first.split("/article/")[0] + "/rss.xml",
+      (first?first.split("/article/")[0]:base) + "/rss.xml",
     );
     const fit = await footer.evaluate((el) => {
       const boxes = [...el.querySelectorAll("a,button")].map((a) =>
@@ -183,12 +181,19 @@ try {
     }
   }
   await open("/");
+  assert.match(await page.title(), /마나자시|MANAZASHI/);
+  assert.doesNotMatch(await rss.text(), /우울 톺아보기/);
+  assert.doesNotMatch(await map.text(), /\/concepts/);
+  assert.equal((await context.request.get(base + "/concepts")).status(), 404);
+  const admin = await context.request.get(base + "/admin");
+  assert.equal(admin.status(), 200);
+  assert.match(await admin.text(), /편집국 로그인/);
   await verifyFooter();
   await footer.getByRole("button", { name: "RSS 주소 복사" }).click();
   await footer.getByText("복사됨").waitFor();
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
-    first.split("/article/")[0] + "/rss.xml",
+    (first?first.split("/article/")[0]:base) + "/rss.xml",
   );
   for (const anchor of ["intro", "principles"]) {
     await footer.locator('a[href="/about#' + anchor + '"]').click();
@@ -238,14 +243,13 @@ try {
       /connect-src 'self'/,
     );
     await verifyFooter();
-    assert.ok(await page.locator("article h1").count());
+    if(first)assert.ok(await page.locator("article h1").count());
   }
   for (const route of [
     "/",
-    "/articles?category=" + encodeURIComponent("심리학"),
-    "/features",
-    "/books",
-    "/concepts",
+    "/articles?category=" + encodeURIComponent("산업"),
+    "/series",
+    "/policy",
     "/privacy",
   ]) {
     await open(route);
