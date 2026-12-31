@@ -32,6 +32,8 @@ async function review() {
       while (await step(() => { process.exitCode = 1; }, job.id)) {}
       const [result] = await sql`select status,stage from pipeline_jobs where id=${job.id}`;
       console.log("Draft stage",result.stage,result.status);
+      if (result.status === "검증 실패")
+        console.warn("::warning::팩트체크에서 수정 요청이 발생했습니다. 편집국에서 확인하세요.");
     }
   } finally {
     await lock`select pg_advisory_unlock(24992)`;
