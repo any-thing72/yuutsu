@@ -18,7 +18,11 @@ export const timesSchema = z
       .refine((a) => new Set(a).size === a.length),
   );
 export const formats=["뉴스","1분 만화학","자유"]
-export const editionGuide="뉴스는 신선도, 1분 만화학은 장기적 가치와 정확성을 우선한다. 자유 슬롯은 산업 또는 작품 발견을 우선하고 자료가 부족하면 추가 뉴스 또는 만화학을 검토한다. 근거가 부족하면 제작하지 않는다."
+export function editionCategories(edition: string | undefined, configured: string[]) {
+  return configured.filter(category => edition === "뉴스" ? category === "뉴스"
+    : edition === "1분 만화학" ? ["창작", "비평 이론"].includes(category) : true);
+}
+export const editionGuide="수상 뉴스는 주최 측의 실제 발표일을 오늘과 대조한다. 수집일이나 재게시일로 대신하지 않는다. 발표일이 불명확하거나 시의성이 지난 수상은 뉴스로 선정하지 않는다. 새 공식 발표가 있으면 그것을 중심에 두고 이전 수상은 배경으로만 다룬다. 뉴스는 신선도, 1분 만화학은 장기적 가치와 정확성을 우선한다. 자유 슬롯은 산업 또는 작품 발견을 우선하고 자료가 부족하면 추가 뉴스 또는 만화학을 검토한다. 근거가 부족하면 제작하지 않는다."
 export async function queueEdition() {
   return sql.begin(async (t) => {
     const [row] =

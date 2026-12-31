@@ -147,22 +147,35 @@ const forms: Record<number, z.ZodObject> = {
     pass: bool,
   }),
 };
-export function outputFormat(
-  stage: number,
-  anchors?: {
+export type Anchors = {
+    categories?: string[];
     sentences: string[];
     passages: string[];
     sources?: string[];
     readerTerms?: boolean;
     compareInterests?: boolean;
-  },
+};
+export function outputFormat(
+  stage: number,
+  anchors?: Anchors,
 ) {
+  if ((stage === 5 || stage === 6) && anchors?.categories?.length && anchors.sources?.length) {
+    const scoped = article.extend({
+      category: z.enum(anchors.categories),
+      refs: z.array(article.shape.refs.element.extend({ id: z.enum(anchors.sources) }))
+        .min(1).max(anchors.sources.length),
+    });
+    return stage === 5
+      ? zodTextFormat(scoped.extend({ comparison }), "editorial_5")
+      : zodTextFormat(forms[6].extend({ article: scoped }), "editorial_6");
+  }
   if (stage === 6 && anchors)
     return zodTextFormat(protectedEdit, "protected_edit");
   // Discovery can decline when the available texts cannot support a good question.
   if (stage === 2 && anchors?.sources?.length) {
     return zodTextFormat(
       forms[2].extend({
+        ...(anchors.categories?.length ? { category: z.enum(anchors.categories) } : {}),
         ...(anchors.compareInterests
           ? {
               interestPlans: z

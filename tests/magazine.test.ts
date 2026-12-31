@@ -137,3 +137,44 @@ test("panel diagram is registered and a revision replaces a snapshot only after 
     throw Error("rollback fixture");
   }).catch(e => {assert.equal(e.message,"rollback fixture")});
 });
+
+test("daily drafts preserve selected categories and restrict references at generation", async () => {
+  const { editionCategories } = await import("../lib/daily-edition");
+  const { outputFormat } = await import("../lib/output-format");
+  const categories = Object.keys(writers);
+  const id = crypto.randomUUID();
+  const schema = (stage: number, allowed: string[]) =>
+    (outputFormat(stage, { categories: allowed, sources: [id], sentences: [], passages: [] }) as any).schema.properties;
+  for (const [edition, expected] of [
+    ["뉴스", ["뉴스"]],
+    ["1분 만화학", ["비평 이론", "창작"]],
+    ["자유", categories],
+  ] as const) {
+    const allowed = editionCategories(edition, categories);
+    assert.deepEqual(schema(2, allowed).category.enum, expected);
+    for (const selected of allowed) {
+      for (const draft of [schema(5, [selected]), schema(6, [selected]).article.properties]) {
+        assert.deepEqual(draft.category.enum, [selected]);
+        assert.deepEqual(draft.refs.items.properties.id.enum, [id]);
+      }
+    }
+  }
+});
+
+test("metadata-only collection stops before spending; old citations remain available for manual editing", async () => {
+  const { step } = await import("../lib/pipeline");
+  const s = {id:await register({title:'서지',date:'',authors:'',provider:'서지',sourceUrl:'https://example.org/meta',rights:'test',note:''}) as string};
+  const [job] = await sql`insert into pipeline_jobs(stage,until_stage,context)
+    values(1,8,${sql.json({ids:[s.id]})}) returning id`;
+  let failed = false;
+  await step(() => {failed = true},job.id);
+  assert.equal(failed,false);
+  assert.equal((await sql`select status from pipeline_jobs where id=${job.id}`)[0].status,"근거 부족");
+  const id = await register({title:"지난 수상 발표",date:"2026-03-26",authors:"fixture",
+    provider:"공식 발표",sourceUrl:"https://example.org/past",rights:"test",note:"테스트용 수상 발표 기록"});
+  assert.ok(id && (await libraryIds(200,true)).includes(id));
+  const [article] = await sql`insert into articles(title,category,status) values('이전 버전','작품 발견','검토 대기') returning id`;
+  await sql`insert into article_versions(article_id,version,data) values(${article.id},1,${sql.json({refs:[{id}]})})`;
+  assert.ok(!(await libraryIds(200,true)).includes(id));
+  assert.ok((await libraryIds(200)).includes(id));
+});
