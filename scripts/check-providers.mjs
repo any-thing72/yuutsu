@@ -5,10 +5,16 @@ console.log("Crossref metadata",results.length)
 import {load} from "cheerio"
 const headers={"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"}
 const get=async url=>{let r=await fetch(url,{headers,signal:AbortSignal.timeout(12000)});if(!r.ok)return load("");return load(new TextDecoder(/euc-kr/i.test(r.headers.get("content-type"))?"euc-kr":"utf8").decode(await r.arrayBuffer()))}
-await Promise.all(["https://www.shueisha.co.jp/books/comics/","https://www.shonenjump.com/j/rensai/_list/sakamoto/","https://www.shonenjump.com/j/rensai/_list/someone/","https://websunday.net/","https://shonenmagazine.com/"].map(async url=>{
-try{let $=await get(url); console.log(url,$("title").first().text().trim(),$("a[href]").map((_,e)=>{let t=$(e).text().trim().replace(/\s+/g," "),h=$(e).attr("href");return /新刊|発売予定|コミックス|ISBN|^https:.*(s-book|books\/items|books-manga|books\/search)/i.test(t+h)?h+" "+t.slice(0,32):null}).get().slice(0,6),$("body").text().replace(/\s+/g," ").match(/.{0,12}(?:2027年1月|2027年01月|2027.01.04).{0,62}/)?.[0])}catch{}
-}))
-for(const term of ["悪祓士のキヨシくん","さむわんへるつ","HAL FORMULA","ウラのレポート","グレイキースの魔界語訳録","カノンマスター","SAKAMOTO DAYS"]){
-try{let $=await get("https://www.yes24.com/Product/Search?domain=BOOK&query="+encodeURIComponent(term));console.log("KOR",term,$(".gd_name").slice(0,2).map((_,e)=>$(e).text().trim()+" "+$(e).attr("href")+" "+$(e).closest(".itemUnit").find(".info_auth").text().trim().slice(0,30)).get())}catch{}
-await new Promise(r=>setTimeout(r,900))
+for(const url of ["https://shonenmagazine.com/comics/smaga/","https://websunday.net/comics/","https://www.shonenjump.com/j/rensai/_list/sakamoto/"]){
+ try{
+ const $=await get(url)
+ console.log(url,$("title").first().text().trim(),$("main").text().trim().replace(/\s+/g," ").slice(0,175))
+ let a=$("a[href*='isbn'],a[href*='kodansha.co.jp/'],a[href*='shogakukan.co.jp/books/']").first()
+ console.log(a.attr("href"),a.parents().slice(0,5).map((_,e)=>e.tagName+"."+$(e).attr("class")+" "+$(e).text().trim().replace(/\s+/g," ").slice(0,85)).get())
+ console.log($("a[href*='comics/']").map((_,e)=>$(e).attr("href")).get().slice(0,8))
+ }catch{}
+}
+for(const term of ["우스이 쇼이치","키요시 군","야마노에이","사무완","테라사카 켄토"]){
+try{let $=await get("https://www.yes24.com/Product/Search?domain=BOOK&query="+encodeURIComponent(term));console.log(term,$(".gd_name").slice(0,2).map((_,e)=>$(e).text().trim()+" "+$(e).attr("href")+" "+$(e).closest(".itemUnit").find(".info_auth").text().trim().slice(0,30)).get())}catch{}
+await new Promise(r=>setTimeout(r,1000))
 }
