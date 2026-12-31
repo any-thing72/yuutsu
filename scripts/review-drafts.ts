@@ -4,6 +4,7 @@ import { libraryIds, recoverInterrupted, step } from "../lib/pipeline";
 import { queueEdition } from "../lib/daily-edition";
 
 async function review() {
+  const verifyOnly = process.env.VERIFY_ONLY === "1";
   const cfg = await settings();
   if (!cfg.enabled) return;
   if (!process.env.OPENAI_API_KEY || !JSON.parse(process.env.MODEL_RATES || "{}")[cfg.model])
@@ -12,16 +13,18 @@ async function review() {
   try {
     const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
     if (!held.ok) return;
-    await recoverInterrupted(false, true);
+    if (!verifyOnly) await recoverInterrupted(false, true);
     for (let batch = 0; batch < 10; batch++) {
       if (!(await settings()).enabled) break;
       const [job] = await sql`select id from pipeline_jobs
         where status='대기' and created>=(select magazine_since from settings)
         and until_stage between 0 and 8 and (stage between 0 and 8 or stage=15)
+        and (not ${verifyOnly} or (stage=8 and until_stage=8))
         order by created limit 1`;
       if (!job) {
-        if (process.env.VERIFY_ONLY === "1") break;
-        const [s] = await sql`select last_run>=date_trunc('day',now(),'Asia/Seoul') collected from settings`;
+        if (verifyOnly) break;
+        const [s] = await sql`select last_run>now()-coalesce((data->>'hours')::int,24)*interval '1 hour'
+          and (coalesce((data->>'hours')::int,24)<>24 or last_run>=date_trunc('day',now(),'Asia/Seoul')) collected from settings`;
         if (s.collected && !(await libraryIds(1,true)).length) break;
         if (!(await queueEdition())) break;
         continue;
