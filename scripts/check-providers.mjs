@@ -4,7 +4,6 @@ if(!results.length)throw Error("Crossref 응답 확인 필요")
 console.log("Crossref metadata",results.length)
 import { load } from "cheerio"
 const headers={"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"}
-const headers={"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"}
 await Promise.all(["https://natalie.mu/comic","https://blog.www.sunday-webry.com/feed","https://blog.www.sunday-webry.com/terms_of_service","https://www.shonenjump.com/j/","https://shonenmagazine.com/","https://websunday.net/","https://www.shueisha.co.jp/"].map(async url=>{
  try{
  const res=await fetch(url,{headers,signal:AbortSignal.timeout(12000),redirect:"error"})
