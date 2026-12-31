@@ -4,24 +4,15 @@ if(!results.length)throw Error("Crossref 응답 확인 필요")
 console.log("Crossref metadata",results.length)
 import { load } from "cheerio"
 const headers={"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"}
-async function inspect(url) {
- const u=new URL(url)
- const get=async x=>fetch(x,{headers,signal:AbortSignal.timeout(12000),redirect:"error"})
+const headers={"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"}
+await Promise.all(["https://natalie.mu/comic","https://blog.www.sunday-webry.com/feed","https://blog.www.sunday-webry.com/terms_of_service","https://www.shonenjump.com/j/","https://shonenmagazine.com/","https://websunday.net/","https://www.shueisha.co.jp/"].map(async url=>{
  try{
- const r=await get(new URL('/robots.txt',url))
- const rules=r.ok?await r.text():""
- console.log("robots",u.host,r.status,rules.split("\n").filter(x=>/^(User-agent|Disallow|Allow):/i.test(x)).slice(0,16).join(" ").slice(0,380))
- if(!r.ok&&r.status!==404)return
- if(/User-agent:\s*\*\s+Disallow:\s*\/\s*(?:\n|$)/i.test(rules))return
- const res=await get(url)
- const $=load(await res.text())
- const links=$('a[href],link[rel=alternate]').map((_,e)=>{let a=$(e),h=a.attr('href'),t=a.text().replace(/\s+/g,' ').trim();return /rss|feed|atom|terms|policy|copyright|利用規約|著作権|当サイト|サイトポリシー|ご利用|リンクについて/i.test(h+" "+t)?h+" "+t.slice(0,28):null}).get()
- console.log("page",url,res.status,$("title").text().slice(0,45),[...new Set(links)].slice(0,14).join(" | "))
- if(u.host==="www.shonenjump.com"){
-  const e=$("h2,h3,h4").filter((_,x)=>/【\d+】/.test($(x).text())).first()
-  console.log("book",e.parent().parent().html()?.slice(0,700),e.closest("ul").prev().text().trim().slice(0,65),e.closest("ul").parent()[0]?.tagName)
-  console.log("days",$("ul").filter((_,x)=>$(x).text().includes("【")).map((_,x)=>$(x).prev().text().trim().slice(0,25)).get().slice(0,8))
- }
- }catch(e){console.log("unavailable",url,e.name)}
-}
-await Promise.all(["https://natalie.mu/comic","https://www.shonenjump.com/j/","https://shonenmagazine.com/","https://blog.www.sunday-webry.com/","https://www.kadokawa.co.jp/","https://websunday.net/"].map(inspect))
+ const res=await fetch(url,{headers,signal:AbortSignal.timeout(12000),redirect:"error"})
+ let html=await res.text(), $=load(html)
+ console.log(url,res.status,$('title').first().text().slice(0,55),$("footer a,link[rel='alternate'],a[href*='feed'],a[href*='rss']").map((_,e)=>$(e).attr('href')+" "+$(e).text().trim().slice(0,12)).get().filter(s=>!s.includes("twitter")&&!s.includes("x.com")).slice(-22).join(" | ").slice(0,820))
+ if(url.includes("terms"))console.log("terms",$("body").text().replace(/\s+/g,' ').match(/.{0,20}(?:自動|収集|転載|複製|クロー|ロボット|リンク|商用|営利).{0,40}/g)?.slice(0,10))
+ if(url.endsWith("/feed"))console.log("atom",load(html,{xml:true})("entry").slice(0,6).map((_,e)=>$(e).find("title").text().trim().slice(0,52)).get())
+ if(url.includes("shonenjump"))console.log("url",$(".c-newInfoCard__title").slice(0,2).map((_,x)=>$(x).closest("a").attr("href")).get(),$("a").map((_,x)=>$(x).attr("href")+" "+$(x).text().trim().slice(0,22)).get().slice(-13))
+ if(url.includes("shonenmagazine")||url.includes("websunday"))console.log("newslinks",url, $("a[href*='news']").slice(0,4).map((_,e)=>$(e).attr("href")+" "+$(e).text().replace(/\s+/g," ").slice(0,65)).get())
+ }catch(e){console.log(url,e.message)}
+}))
