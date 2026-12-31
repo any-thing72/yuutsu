@@ -1,0 +1,37 @@
+// Production inbox only. Never import dispatch, publication or X workers here.
+import { sql, settings } from "../lib/db";
+import { libraryIds, step } from "../lib/pipeline";
+import { queueEdition } from "../lib/daily-edition";
+
+async function review() {
+  const cfg = await settings();
+  if (!cfg.enabled) return;
+  if (!process.env.OPENAI_API_KEY || !JSON.parse(process.env.MODEL_RATES || "{}")[cfg.model])
+    throw Error("AI 설정 확인 필요");
+  const lock = await sql.reserve();
+  try {
+    const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
+    if (!held.ok) return;
+    for (let batch = 0; batch < 10; batch++) {
+      if (!(await settings()).enabled) break;
+      const [job] = await sql`select id from pipeline_jobs
+        where status='대기' and created>=(select magazine_since from settings)
+        and until_stage between 0 and 8 and (stage between 0 and 8 or stage=15)
+        order by created limit 1`;
+      if (!job) {
+        if (process.env.VERIFY_ONLY === "1") break;
+        const [s] = await sql`select last_run>=date_trunc('day',now(),'Asia/Seoul') collected from settings`;
+        if (s.collected && !(await libraryIds(1,true)).length) break;
+        if (!(await queueEdition())) break;
+        continue;
+      }
+      while (await step(() => { process.exitCode = 1; }, job.id)) {}
+      const [result] = await sql`select status,stage from pipeline_jobs where id=${job.id}`;
+      console.log("Draft stage",result.stage,result.status);
+    }
+  } finally {
+    await lock`select pg_advisory_unlock(24992)`;
+    lock.release();
+  }
+}
+try { await review(); } finally { await sql.end(); }

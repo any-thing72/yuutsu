@@ -1,0 +1,35 @@
+name: Manazashi review drafts
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+  push:
+    branches: [main]
+    paths: ['scripts/review-drafts.ts']
+permissions:
+  contents: read
+concurrency:
+  group: editorial
+  cancel-in-progress: false
+jobs:
+  draft:
+    if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: node --import tsx scripts/review-drafts.ts
+        env:
+          VERIFY_ONLY: ${{ github.event_name == 'push' && '1' || '0' }}
+          DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          MODEL_RATES: ${{ vars.MODEL_RATES }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NAVER_API_CLIENT_ID: ${{ secrets.NAVER_API_CLIENT_ID }}
+          NAVER_API_CLIENT_SECRET: ${{ secrets.NAVER_API_CLIENT_SECRET }}
