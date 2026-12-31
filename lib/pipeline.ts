@@ -88,7 +88,7 @@ prompts.push(
 );
 prompts[15] = "주제 품질 편집자. 원고의 점수를 예측하거나 점수를 높이려 주장 강도를 바꾸지 않는다. diagnosis에 가장 약한 평가 항목과 독자가 놓치는 구체적 차이를 적는다. 핵심 연구가 무엇을 어떻게 측정했는지 확인하고 같은 자료로 답할 수 있는 더 정확한 질문 하나를 찾는다. 별개 연구에서 관찰한 변수끼리의 관계를 새로 추론하지 않는다. revision에는 자연스러운 한국어 질문, 독자가 알게 될 구체적인 차이, 일상 장면으로 시작하는 첫 문장(opening), 질문에 답하는 결말(takeaway), 해석의 한계(limitation)를 쓴다. 한 편의 논문으로도 충분하다. 질문에 직접 답하는 자료만 골라 evidence의 passage에 실제 발췌 번호(P1 등), supports에 해당 구절이 뒷받침하는 내용만 적는다. 제목만 바뀌거나 억지 연결이 필요하면 revision은 null.";
 prompts[8] =
-audit+" claims는 S 번호와 그 문장을 뒷받침하는 P 번호를 연결한다. 없으면 NONE과 supported=false, issues에 수정 제안을 쓴다.";
+audit+" titleClaim에 제목 T의 핵심 근거를 반드시 대조한다. 제목의 추가 근거는 claims에 T로 넣는다. claims는 S 번호와 그 문장을 뒷받침하는 P 번호를 연결한다. 없으면 NONE과 supported=false, issues에 수정 제안을 쓴다.";
 prompts[4]+=findingGuide;
 prompts[5]+=writingGuide;
 prompts[8]+=auditGuide;
@@ -1052,6 +1052,7 @@ async function execute(
         // Each audit key is required in model output. Keep the persisted array format.
         if (raw.checks && !Array.isArray(raw.checks))
           raw.checks = Object.entries(raw.checks).map(([item, check]) => ({...(check as object), item}));
+        if (raw.titleClaim) raw.claims.unshift(raw.titleClaim);
         const audit=auditArticle(raw,sentences,evidence);
         for (const claim of raw.claims) {
           const source = evidence.get(claim.quote);

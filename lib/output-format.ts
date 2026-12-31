@@ -218,6 +218,7 @@ export function outputFormat(
           item, auditSchema.element.omit({ item: true }),
         ]))),
         contrasts,
+        titleClaim: schema.shape.claims.element.extend({ sentence: z.literal("T"), kind }),
         claims: z.array(schema.shape.claims.element.extend({ kind })),
       }),
       "article_evidence",
