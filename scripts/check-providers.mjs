@@ -10,7 +10,10 @@ for(const url of ["https://www.shonenjump.com/j/comics/","https://www.mangataish
   try{
     const robots=await request(new URL("/robots.txt",url))
     if(robots.status!==404&&!robots.ok)continue
-    if(robots.ok&&/^Disallow:\s*\/[^\s#]*/im.test(await robots.text())){console.log(url,"check robots first");continue}
+    if(robots.ok){
+      const rules=(await robots.text()).split(/\r?\n/).map(x=>x.split("#")[0].trim()).filter(x=>/^disallow:/i.test(x)).map(x=>x.split(":")[1].trim().split("*")[0]).filter(Boolean)
+      if(rules.some(path=>new URL(url).pathname.startsWith(path))){console.log(url,"excluded");continue}
+    }
     const res=await request(url)
     if(!res.ok||res.url!==url){console.log(url,res.status,res.url);continue}
     const $=load(await res.text())
