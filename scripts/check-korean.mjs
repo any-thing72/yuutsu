@@ -7,31 +7,14 @@ async function get(url) {
 }
 const clean=s=>s.replace(/\s+/g," ").trim()
 const pause=()=>new Promise(r=>setTimeout(r,850))
-import {chromium} from "playwright-core"
-async function haksan(){
- const b=await chromium.launch({executablePath:process.env.CHROME,args:["--no-sandbox"]})
- try{
- const p=await b.newPage()
- await p.route("**/*",r=>["image","font","media"].includes(r.request().resourceType())?r.abort():r.continue())
- await p.goto("https://www.haksanpub.co.kr/ko/community/2101_swork",{waitUntil:"domcontentloaded"})
- const first=p.locator("main a[href*='2101_swork/']").first()
- console.log("haksan",await first.getAttribute("href",{timeout:18000}))
- await first.click()
- await p.waitForTimeout(4500)
- const $=load(await p.content())
- console.log("haksan data",p.url(),clean(await p.locator("main").innerText()).slice(0,640),$("main img").map((_,e)=>$(e).attr("alt")+" "+$(e).attr("src")?.slice(0,155)).get().slice(-8),$("main table").first().html()?.slice(0,400))
- }finally{await b.close()}
-}
-async function yes(){
- const r=await get("https://www.yes24.com/robots.txt")
- console.log("allowed",r.html.split("\n").filter(x=>/Search|Category|[Uu]ser-agent/.test(x)).slice(0,18))
- const page=await get("https://www.yes24.com/Product/Category/Display/001001008")
- const $=page.$
- console.log("yes",page.code,$("title").text().trim(),[...new Set($("a").map((_,e)=>{const s=clean($(e).text())+" "+$(e).attr("href");return /예약판매|만화\/라이트노벨|새로 나온 상품|신상품|출간예정/.test(s)?s.slice(0,90):null}).get())].slice(0,13))
- const bk=await get("https://www.bookculture.co.kr/product/detail.html?product_no=148276&cate_no=1&display_group=8")
- console.log("book",bk.$("title").text().trim(),clean(bk.$(".xans-product-detail").text()).slice(0,380))
- for(const u of ["https://blog.naver.com/robots.txt","https://www.aladin.co.kr/robots.txt"]){
- const z=await get(u);console.log(u,z.html.slice(0,130),z.html.split(/User-agent: \*/i).at(-1).slice(0,300))
- }
-}
-await Promise.allSettled([yes(),haksan()]).then(r=>console.log(r.map(x=>x.reason?.message?.slice(0,120))))
+const dw=await get("https://www.dwci.co.kr/front/event/noticeView?iIdx=120")
+const $=dw.$
+const row=$("*").filter((_,e)=>$(e).text().includes("겁쟁이 페달")).last()
+console.log("rows",row.prop("outerHTML")?.slice(0,220),row.parent().html()?.slice(0,370),row.parents().map((_,e)=>e.tagName+"."+$(e).attr("class")).get().slice(0,7),clean(row.parent().parent().text()).slice(-450))
+const s=await get("https://www.seoulmediacomics.com/")
+const a=s.$
+console.log("seoul",clean(a('body').text()).slice(0,340),[...new Set(a('a').map((_,e)=>clean(a(e).text()).slice(0,25)+" "+a(e).attr("href")).get())].slice(0,42))
+const hosts=["www.amusementkorea.co.kr","www.amusementkorea.com","www.somimedia.co.kr","www.somimedia.com","somimedia.com","www.akcommunication.co.kr","www.akbooks.co.kr","www.somymedia.co.kr","www.akcomics.com"]
+await Promise.all(hosts.map(async h=>{try{let robot=await get("https://"+h+"/robots.txt");if(robot.code===200&&/Disallow:\s*\/(\s|$)/i.test(robot.html))return
+if(h==="www.akcomics.com")await new Promise(r=>setTimeout(r,10100))
+const {url,$}=await get("https://"+h+"/");console.log(url,$("title").text().trim(),clean($("body").text()).slice(0,150))}catch{console.log("no",h)}}))
