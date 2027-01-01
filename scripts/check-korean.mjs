@@ -7,18 +7,14 @@ async function get(url) {
 }
 const clean=s=>s.replace(/\s+/g," ").trim()
 const pause=()=>new Promise(r=>setTimeout(r,850))
-async function inspect(host,path="/"){
-try{
-const r=await get("https://"+host+"/robots.txt")
-console.log(host,r.code,r.html.trim().startsWith("<")?"html":r.html.slice(0,260))
-if(r.code!==404&&(r.code!==200||/User-agent:\s*\*\s+Disallow:\s*\/(\s|$)/i.test(r.html)))return
-const {code,$,url}=await get("https://"+host+path)
-console.log(url,code,$("title").text().trim().slice(0,60),[...new Set($('a[href]').map((_,e)=>{const txt=clean($(e).text())+" "+$(e).attr("href");return /発売|新刊|予定|calendar|新着コミック/.test(txt)&&txt.length<120?txt:null}).get())].slice(0,10))
-}catch(e){console.log(host,e.name,e.cause?.code)}
-}
-await Promise.all(["www.akitashoten.co.jp","www.hakusensha.co.jp","shogakukan-comic.jp","www.kadokawa.co.jp","magazine.jp.square-enix.com","www.shueisha.co.jp","www.kodansha.co.jp","bookclub.kodansha.co.jp","www.shogakukan.co.jp"].map(x=>inspect(x,x.startsWith('magazine.')?"/top/":"/")))
-for(const id of [295,293]){
- const {$}=await get("https://www.amusementkorea.co.kr/bbs/board.php?bo_table=m04_03&wr_id="+id)
- console.log("AK",id,clean($("#bo_v_con").text()).slice(0,500),$("#bo_v_con img").map((_,e)=>$(e).attr("src")).get().slice(0,3))
- await pause()
-}
+const sites=["www.akitashoten.co.jp/books/upcoming","www.hakusensha.co.jp/shinkan","shogakukan-comic.jp/release","www.kadokawa.co.jp/calendar/?target=&largeGenre=12","magazine.jp.square-enix.com/top/calendar/","www.shueisha.co.jp/books/newcomics/","www.kodansha.co.jp/comic/calendar","www.amusementkorea.co.kr/bbs/board.php?bo_table=m04_03&wr_id=295"]
+await Promise.all(sites.map(async(site,i)=>{
+try{const {code,url,$,html}=await get("https://"+site)
+$("script,style,svg").remove()
+const root=$("main").length?$("main"):$("body")
+console.log(i,code,url,$("title").first().text().trim().slice(0,45),clean(root.text()).slice(0,275))
+console.log(i,"a",root.find("a[href]").map((_,e)=>{let h=$(e).attr("href");return /book|comic|product|item|isbn|detail|volume|calendar/.test(h)?h:null}).get().slice(-7),root.find("tr").eq(1).prop("outerHTML")?.replace(/\s+/g," ").slice(0,410))
+if(i===7)console.log("ak",$("#bo_v").length,root.find("img").map((_,e)=>$(e).attr("src")).get().slice(-12))
+if(i===3)console.log("genre",$("a[href*=largeGenre]").map((_,e)=>$(e).attr("href").slice(-5)+" "+clean($(e).parent().parent().parent().text()).slice(0,22)).get().slice(0,13))
+}catch(e){console.log(site,e.name)}}))
+
