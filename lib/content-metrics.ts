@@ -94,7 +94,7 @@ export async function loadMetrics(start: string, end: string) {
  coalesce(p.data->>'category',c.kind,'일반') as category,
  case when p.id is not null then '기사' when c.id is not null then '기획물' else '일반' end kind,
  (p.published_at at time zone 'Asia/Seoul')::date::text as published
- from audience_daily a left join published p on p.id=a.target left join editorial_collections c on c.id=a.target where a.day >= ${readerDayStart} and a.day between ${start} and ${end} order by a.day`;
+ from audience_daily a left join published p on p.id=a.target left join editorial_collections c on c.id=a.target where a.day >= ${readerDayStart} and (a.views>0 or a.clicks>0 or a.outbound>0 or a.timed>0 or a.measured>0 or a.active_seconds>0) and a.day between ${start} and ${end} order by a.day`;
   for (const r of data) {
     for (const k of keys) r[k] = Number(r[k] || 0);
     const index = pages.findIndex((_, i) => pageId(i) === r.target);

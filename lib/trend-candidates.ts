@@ -70,7 +70,7 @@ export async function context() {
     : payload;
   const today = koreaDay();
   const days =
-    await sql`select a.target id,a.day::text as date,a.views,a.active_seconds from audience_daily a join published p on p.id=a.target where not p.paid and p.published_at<=now() and a.day>=${readerDayStart} and a.day between ${dayAt(today, -180)} and ${dayAt(today, -1)}`;
+    await sql`select a.target id,a.day::text as date,a.views,a.active_seconds from audience_daily a join published p on p.id=a.target where not p.paid and p.published_at<=now() and a.day>=${readerDayStart} and (a.views>0 or a.clicks>0 or a.outbound>0 or a.timed>0 or a.measured>0 or a.active_seconds>0) and a.day between ${dayAt(today, -180)} and ${dayAt(today, -1)}`;
   const own = new Map(
     aggregateDays(
       days.map((r) => ({

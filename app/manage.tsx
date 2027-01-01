@@ -490,7 +490,7 @@ async function Reports() {
   const items =
     await sql`select id,title from articles union all select id,title from editorial_collections order by title`;
   const rows =
-    await sql`with costs as (select coalesce(j.context->>'article',a.id::text) target,sum(usage_cost) amount,count(*) filter(where usage_cost is null and cost>0) pending,to_char(r.created at time zone 'Asia/Seoul','YYYY-MM') period from agent_runs r join pipeline_jobs j on j.id=r.job_id left join articles a on j.context->>'topic'=a.topic_id::text where cost>0 group by 1,4), reads as (select target::text target, sum(views) views,sum(clicks) clicks,to_char(day,'YYYY-MM') period from audience_daily where day>=${readerDayStart} group by 1,4) select * from reads full join costs using(target,period) order by period desc`;
+    await sql`with costs as (select coalesce(j.context->>'article',a.id::text) target,sum(usage_cost) amount,count(*) filter(where usage_cost is null and cost>0) pending,to_char(r.created at time zone 'Asia/Seoul','YYYY-MM') period from agent_runs r join pipeline_jobs j on j.id=r.job_id left join articles a on j.context->>'topic'=a.topic_id::text where cost>0 group by 1,4), reads as (select target::text target, sum(views) views,sum(clicks) clicks,to_char(day,'YYYY-MM') period from audience_daily where day>=${readerDayStart} and (views>0 or clicks>0) group by 1,4) select * from reads full join costs using(target,period) order by period desc`;
   const reports =
     await sql`select *,to_char(period,'YYYY-MM') as report_month from studio_reports order by period desc`;
   const title = (id: string) =>

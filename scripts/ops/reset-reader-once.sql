@@ -29,10 +29,13 @@ begin
     where r.id=b.id and r.input #> '{input,performanceHints}'=b.hints;
   get diagnostics updated_rows = row_count;
   if updated_rows <> jsonb_array_length(hints) then raise exception 'topic backup mismatch'; end if;
-  delete from public.audience_daily;
+  update public.audience_daily as live set views=0, clicks=0, outbound=0, active_seconds=0,
+    timed=0,read30=0,measured=0,reach25=0,reach50=0,reach75=0,reach90=0,origins='{}'
+    from jsonb_to_recordset(saved) as backup(target uuid,day date)
+    where live.target=backup.target and live.day=backup.day;
   update public.member_analytics set views=0,clicks=0 where views<>0 or clicks<>0;
-  update public.settings set traffic_since=clock_timestamp();
-  if exists(select from public.audience_daily) or exists(select from public.member_analytics where views<>0 or clicks<>0) then
+  update public.settings set traffic_since=clock_timestamp() where traffic_since is null;
+  if exists(select from public.audience_daily where views+clicks+outbound+active_seconds+timed+read30+measured+reach25+reach50+reach75+reach90<>0 or origins<>'{}'::jsonb) or exists(select from public.member_analytics where views<>0 or clicks<>0) then
     raise exception 'reader reset failed';
   end if;
 end
