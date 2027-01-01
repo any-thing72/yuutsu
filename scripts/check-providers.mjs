@@ -1,117 +1,18 @@
-import { adapters } from "../lib/sources.ts";
-const results = await adapters.Crossref("Japanese manga", 3);
-if (!results.length) throw Error("Crossref 응답 확인 필요");
-console.log("Crossref metadata", results.length);
-
-// Only request public URLs on the production domain. Do not follow feed links off-site.
-import { load } from "cheerio";
-import assert from "node:assert/strict";
-const origin = "https://yuutsu.vercel.app";
-async function read(path) {
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const start = Date.now();
-      const response = await fetch(origin + path, {
-        redirect: "error",
-        signal: AbortSignal.timeout(14000),
-      });
-      assert.equal(response.status, 200);
-      const html = await response.text();
-      console.log(path, response.status, Date.now() - start, "ms");
-      return html;
-    } catch (error) {
-      console.warn(path, "attempt", attempt, error.name);
-      if (attempt === 3) throw error;
-    }
-  }
-}
-const xml = await read("/rss.xml");
-const map = await read("/sitemap.xml");
-const news = await read("/articles?category=" + encodeURIComponent("뉴스"));
-const rss = load(xml, { xml: true });
-const sitemap = load(map, { xml: true });
-const paths = new Set(
-  sitemap("loc")
-    .map((_, e) => sitemap(e).text())
-    .get(),
-);
-
-const route = "/articles?category=" + encodeURIComponent("뉴스");
-for (const [market, label] of [
-  ["jp", "일본 발매 예정"],
-  ["kr", "한국 발매 예정"],
-]) {
-  const page = load(await read(route + "&market=" + market));
-  assert.equal(page(".news-markets [aria-current=page]").text(), label);
-  console.log(label, page(".stories h3").length);
-}
-
-if (process.env.CHROME) {
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROME,
-    args: ["--no-sandbox"],
-  });
-  try {
-    const page = await browser.newPage({ javaScriptEnabled: false });
-    await page.route("**/*", (r) =>
-      new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
-    );
-    for (const market of ["jp", "kr"]) {
-      const res = await page.goto(origin + route + "&market=" + market, {
-        waitUntil: "domcontentloaded",
-        timeout: 25000,
-      });
-      assert.equal(res?.status(), 200);
-      for (const width of [320, 390, 1280]) {
-        await page.setViewportSize({ width, height: 840 });
-        const rows = await page
-          .locator(".news-markets a")
-          .evaluateAll((links) =>
-            links.map((l) => l.getBoundingClientRect().top),
-          );
-        assert.equal(rows.length, 3);
-        assert.equal(new Set(rows).size, 1);
-        assert.ok(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
-        );
-      }
-      console.log(
-        market,
-        "320 / 390 / 1280 px",
-        await page.locator(".stories h3").count(),
-        "articles",
-      );
-    }
-  } finally {
-    await browser.close();
-  }
-}
-const seen = new Set();
-for (const item of rss("item").toArray()) {
-  const body = rss(item).find("description").text();
-  if (!body.includes("자동으로 등록한 일본판 소식")) continue;
-  const link = rss(item).find("link").text();
-  const path = new URL(link).pathname;
-  assert.match(path, /^\/article\/[a-f0-9-]{36}$/);
-  assert.ok(paths.has(origin + path));
-  const isbn = body.match(/ISBN\s+(97[89]\d{10})/)?.[1];
-  const key = isbn || rss(item).find("title").text();
-  assert.ok(key && !seen.has(key));
-  if (seen.size === 0) {
-    assert.ok(news.includes(path));
-    const html = await read(path);
-    console.log("작품 소개", load(html)(".work-note p").length);
-    assert.ok(
-      (!isbn || html.includes(isbn)) &&
-        /shonenjump[.]com|shonenmagazine[.]com/.test(html),
-    );
-  }
-  seen.add(key);
-}
-console.log(
-  "Public RSS and sitemap, unique upcoming edition notices",
-  seen.size,
-);
+import {load} from "cheerio"
+const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(String(r.status));return [load(new TextDecoder(/euc-kr/i.test(r.headers.get("content-type"))?"euc-kr":"utf8").decode(await r.arrayBuffer())),r.url]}
+const wait=()=>new Promise(r=>setTimeout(r,850))
+async function series(){
+const [m]=await get("https://shonenmagazine.com/smaga/")
+for(const w of ["よわよわ","黙示録","真夜中","魔法使い","千仙","ゼロと","スルガ","カッコウ","ガチアクタ","灰仭","青のミブロ","アイドラ"]){
+const el=m("main *").filter((_,e)=>!m(e).children().length&&m(e).text().includes(w)).first()
+const href=el.parents().filter((_,e)=>m(e).find("a").length>0).first().find("a").map((_,e)=>m(e).attr("href")).get().find(h=>h.startsWith("https://pocket.shonenmagazine.com/"))
+if(!href){console.log("missing",w);continue}
+try{const [$,url]=await get(href);console.log(w,el.text().trim(),url,$('meta[name="description"]').attr("content")?.slice(0,165))}catch{console.log("error",href)}
+await wait()
+}}
+async function books(){
+for(const term of ["요와요와 선생","약해 빠진 선생","묵시록의 4기사","한밤중 하트튠","뻐꾸기 커플","가치아쿠타","오구레 이토","푸른 미부로","스루가 메테오","제로와 햐쿠","아이돌래트리","마법사의 밤 만화"]){
+try{let [$]=await get("https://www.yes24.com/Product/Search?domain=BOOK&query="+encodeURIComponent(term));console.log(term,$(".gd_name").slice(0,2).map((_,e)=>$(e).text().trim()+" "+$(e).attr("href")+" "+$(e).closest(".itemUnit").find(".info_auth").text().trim().slice(0,28)).get())}catch{}
+await wait()
+}}
+await Promise.all([series(),books()])
