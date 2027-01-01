@@ -3,7 +3,8 @@ import { release, save, snapshot } from "./editor";
 import { confirmSchedule, kodansha, jump, type Lead } from "./manga-feeds";
 import { koreaDay } from "./trend-metrics";
 
-import { editions } from "./editions"
+import { editions } from "./editions";
+import { marketFor } from "./releases";
 export function covered(lead: Lead, text: string, local?: string) {
   if (!lead.release) return false;
   const { work, volume } = lead.release;
@@ -26,14 +27,16 @@ export async function alreadyCovered(
   if (existing) return true;
   const titles =
     await t`select v.data from article_versions v where v.data->>'category'='뉴스' and (v.data::text ilike ${"%" + lead.release.work + "%"} or v.data::text ilike ${"%" + (local || editions.get(lead.release.work)?.[0] || lead.release.work) + "%"})`;
-  return titles.some(({ data }) =>
-    covered(
-      lead,
-      [data.title, ...data.blocks.map((b: { text: string }) => b.text)].join(
-        "\n",
+  return titles.some(
+    ({ data }) =>
+      marketFor(data) !== (lead.release?.market === "kr" ? "jp" : "kr") &&
+      covered(
+        lead,
+        [data.title, ...data.blocks.map((b: { text: string }) => b.text)].join(
+          "\n",
+        ),
+        local,
       ),
-      local,
-    ),
   );
 }
 
@@ -42,7 +45,9 @@ export async function publishOfficial(lead: Lead, details: string) {
   if (!proof || !lead.release) return false;
   const { work, author, volume, date, seriesUrl } = lead.release;
   const magazine = lead.provider === kodansha;
-  const publisher = magazine ? "고단샤" : "슈에이샤";
+  const publisher = lead.provider.split(" · ")[0];
+  const market = lead.release.market || "jp";
+  const korean = market === "kr";
   return sql.begin(async (t) => {
     await t`select pg_advisory_xact_lock(24998)`;
     const [s] =
@@ -57,7 +62,7 @@ export async function publishOfficial(lead: Lead, details: string) {
       (magazine && s.metadata.authors && s.metadata.authors !== author) ||
       s.metadata.flagged ||
       s.metadata.reported ||
-      date <= koreaDay()
+      (korean ? date < koreaDay().slice(0, 7) : date <= koreaDay())
     )
       return false;
     const [cfg] = await t`select data from settings for share`;
@@ -76,35 +81,41 @@ export async function publishOfficial(lead: Lead, details: string) {
       return false;
     const [year, month, day] = date.split("-").map(Number);
     const creator = names?.[1] || author;
+    const name = "『" + (local || work) + "』";
     const title =
-      "『" +
-      (local || work) +
-      "』 " +
+      name +
+      " " +
       volume +
-      "권, 일본에서 " +
-      month +
-      "월 " +
-      day +
-      "일 발매 예정";
+      "권, " +
+      (korean
+        ? month + "월 한국 발매 예정 목록에 포함"
+        : "일본에서 " + month + "월 " + day + "일 발매 예정");
     const blocks = [
       {
         type: "문단",
-        text:
-          (magazine
-            ? "고단샤가 『주간 소년 매거진』 신간 일정에 『"
-            : "슈에이샤가 『주간 소년 점프』 신간 일정에 『") +
-          (local || work) +
-          "』" +
-          (local && local !== work ? "(" + work + ")" : "") +
-          " " +
-          volume +
-          "권을 올렸다. 일본판 발매 예정일은 " +
-          year +
-          "년 " +
-          month +
-          "월 " +
-          day +
-          "일이다.",
+        text: korean
+          ? "대원씨아이가 공개한 " +
+            year +
+            "년 " +
+            month +
+            "월 발행 예정 목록에 " +
+            name +
+            " " +
+            volume +
+            "권이 포함됐다. 목록에는 개별 발매일이 적혀 있지 않다."
+          : publisher +
+            "의 신간 일정에 따르면 " +
+            name +
+            (local && local !== work ? "(" + work + ")" : "") +
+            " " +
+            volume +
+            "권은 " +
+            year +
+            "년 " +
+            month +
+            "월 " +
+            day +
+            "일 일본에서 발매될 예정이다.",
       },
       {
         type: "목록",
@@ -117,16 +128,19 @@ export async function publishOfficial(lead: Lead, details: string) {
       },
       {
         type: "그림 설명",
-        text:
-          (magazine
-            ? "출판사 공식 신간표에서 권수와 발매일을 확인해"
-            : "출판사 공식 일정과 작품별 단행본 목록을 대조해") +
-          " 자동으로 등록한 일본판 소식입니다. 한국어판 발매일은 별도입니다.",
+        text: korean
+          ? "대원씨아이의 월별 계획을 기준으로 자동 등록했습니다. 실제 출간은 앞당겨지거나 늦어질 수 있습니다."
+          : "출판사 공식 신간표에서 권수와 발매일을 확인해 자동으로 등록한 일본판 소식입니다. 한국어판 발매일은 별도입니다.",
       },
     ];
-    const refs = [{ id: s.id, location: "일본 신간 발매 일정" }];
+    const refs = [
+      {
+        id: s.id,
+        location: korean ? "한국 월별 발행 예정 목록" : "일본 신간 발매 일정",
+      },
+    ];
     const suffix = proof.isbn ? " · ISBN " + proof.isbn : "";
-    if (!magazine) {
+    if (lead.provider === jump) {
       const [book] =
         await t`insert into sources(title,metadata) values(${work + " " + volume + suffix},${t.json({ provider: jump, sourceUrl: seriesUrl + "#:~:text=" + encodeURIComponent(lead.title), authors: author, date, isbn: proof.isbn, bookUrl: proof.bookUrl, intake: "공식 일정", editorial: true })}) returning id`;
       await t`insert into source_documents(source_id,access,sections,rights) values(${book.id},'일부 본문 확보',${t.json([{ heading: "권별 서지", text: lead.title + " · " + date + suffix }])},'공식 서지 사실만 기록')`;
@@ -134,7 +148,7 @@ export async function publishOfficial(lead: Lead, details: string) {
     }
     const { article: id } = await save(
       t,
-      { title, category: "뉴스", releaseMarket:"jp", blocks, refs },
+      { title, category: "뉴스", releaseMarket: market, blocks, refs },
       undefined,
       undefined,
       undefined,
@@ -142,13 +156,14 @@ export async function publishOfficial(lead: Lead, details: string) {
     );
     const evidence = {
       mode: "official_calendar",
+      market,
       isbn: proof.isbn,
       date,
       seriesUrl,
       bookUrl: proof.bookUrl,
       calendar: lead.sourceUrl,
     };
-    await t`insert into fact_checks(article_id,version,result) values(${id!},1,${t.json({ ...evidence, pass: true, reason: magazine ? "고단샤 공식 신간표에서 발매 예정일·권수 재확인" : "공식 일정과 작품별 발매 예정일·권수 일치" + (proof.isbn ? ", ISBN-13 검증" : "") })})`;
+    await t`insert into fact_checks(article_id,version,result) values(${id!},1,${t.json({ ...evidence, pass: true, reason: korean ? "공식 월간 계획에서 발행 예정 월과 권수 확인" : lead.provider !== jump ? publisher + " 공식 신간표에서 발매 예정일·권수 재확인" : "공식 일정과 작품별 발매 예정일·권수 일치" + (proof.isbn ? ", ISBN-13 검증" : "") })})`;
     if (magazine)
       await t`update sources set metadata=metadata||${t.json({ authors: author, seriesUrl })} where id=${s.id}`;
     const snap = await snapshot(t, id!);

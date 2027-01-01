@@ -20,7 +20,13 @@ import { download, type Lead } from "../lib/manga-feeds";
 
 export const schedules = { ...calendars, ...krFeeds };
 async function haksan() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME });
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME,
+    env: {
+      PATH: process.env.PATH || "/usr/bin",
+      HOME: process.env.HOME || "/tmp",
+    },
+  });
   try {
     const page = await browser.newPage();
     await page.route("**/*", (r) =>

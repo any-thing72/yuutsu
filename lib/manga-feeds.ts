@@ -1,3 +1,5 @@
+import { krFeeds, dw, daewonList } from "./korean-schedules";
+import { calendars, isCalendar, parseCalendar } from "./publisher-calendars";
 import { load } from "cheerio";
 import { dayAt, koreaDay } from "./trend-metrics";
 
@@ -9,6 +11,8 @@ index.search = new URLSearchParams({
   ceid: "JP:ja",
 }).toString();
 export const feeds = {
+  ...calendars,
+  ...krFeeds,
   "슈에이샤 · 점프 신간": "https://www.shonenjump.com/j/",
   "고단샤 · 매거진 신간": "https://shonenmagazine.com/comics/smaga/",
   "고단샤 · 주간 소년 매거진": "https://shonenmagazine.com/feed/",
@@ -21,6 +25,7 @@ export const kodansha: Provider = "고단샤 · 매거진 신간";
 export const jump: Provider = "슈에이샤 · 점프 신간";
 export const natalie: Provider = "코믹 나탈리 · Google 뉴스 색인";
 export type Release = {
+  market?: "jp" | "kr";
   work: string;
   volume: number;
   author: string;
@@ -61,7 +66,7 @@ const merchandise =
 const relevant =
   /新連載|連載|休載|再開|読切|読み切り|完結|最終回|漫画|マンガ|コミック|単行本|新刊|発売|アニメ化|映画化|ドラマ化|実写化|受賞|新人賞|大賞|ノミネート|電子書籍|創刊|休刊|廃刊|編集部/;
 export function parseFeed(
-  provider: Provider,
+  provider: keyof typeof feeds,
   xml: string,
   today = koreaDay(),
 ): Lead[] {
@@ -228,7 +233,7 @@ export async function download(url: string) {
   }
   return Buffer.concat(parts).toString("utf8");
 }
-export async function readFeed(provider: Provider) {
+export async function readFeed(provider: keyof typeof feeds) {
   return parseFeed(provider, await download(feeds[provider]));
 }
 
@@ -349,6 +354,32 @@ function magazineSchedule(html: string, today: string) {
 }
 
 export function confirmSchedule(lead: Lead, html: string, today = koreaDay()) {
+  const r = lead.release;
+  if (!r) return;
+  if (lead.provider === dw || isCalendar(lead.provider)) {
+    const fresh =
+      lead.provider === dw
+        ? daewonList(r.seriesUrl, html, today)
+        : parseCalendar(lead.provider, html, today);
+    const match = fresh.find((l) => l.sourceUrl === lead.sourceUrl);
+    const other = match?.release;
+    if (
+      !match ||
+      !other ||
+      match.title !== lead.title ||
+      match.date !== lead.date ||
+      match.authors !== lead.authors ||
+      other.market !== r.market ||
+      other.work !== r.work ||
+      other.volume !== r.volume ||
+      other.author !== r.author ||
+      other.date !== r.date ||
+      other.seriesUrl !== r.seriesUrl
+    )
+      return;
+    return { isbn: null, bookUrl: null };
+  }
+  if (r.market === "kr") return;
   if (lead.provider === jump) return confirmJump(lead, html, today);
   if (
     lead.provider !== kodansha ||

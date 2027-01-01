@@ -87,3 +87,20 @@ export async function acquire(id: string) {
     await sql`select access from source_documents where source_id=${id}`;
   return { access: r?.access, warnings: [] as string[] };
 }
+
+// Insert each publisher's bibliography and its rights notices in one statement.
+export async function storeCalendar(items:import("./manga-feeds").Lead[]){
+ const rows=items.map(item=>{
+ const {title,rights,authors,date,provider,sourceUrl}=record.parse(item)
+ return {title,rights,metadata:{authors,date,provider,sourceUrl,seriesUrl:item.release?.seriesUrl||"",intake:item.release?"공식 일정":"취재 후보",reviewed:false}}
+ })
+ if(!rows.length)return 0
+ const result=await sql`with input as (
+ select distinct on (metadata->>'sourceUrl') * from jsonb_to_recordset(${sql.json(rows)}::jsonb) as x(title text, metadata jsonb, rights text)
+ ), saved as (
+ insert into sources(title,metadata) select title,metadata from input on conflict do nothing returning id,metadata
+ )
+ insert into source_documents(source_id,access,sections,rights)
+ select s.id,'원문 접근 불가','[]'::jsonb,i.rights from saved s join input i on (s.metadata->>'sourceUrl')=(i.metadata->>'sourceUrl') returning source_id`
+ return result.length
+}

@@ -5,7 +5,7 @@ on:
     - cron: '41 */4 * * *'
   push:
     branches: [main]
-    paths: ['lib/japanese-intros.ts', 'scripts/synopses.ts', 'scripts/intake.ts', 'lib/manga-feeds.ts', '.github/workflows/intake.yml']
+    paths: ['lib/japanese-intros.ts', 'scripts/synopses.ts', 'scripts/intake.ts', 'lib/korean-schedules.ts', 'lib/publisher-calendars.ts', 'scripts/calendar-input.ts', 'lib/manga-feeds.ts', '.github/workflows/intake.yml']
 permissions:
   contents: read
 concurrency:
@@ -24,9 +24,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --omit=dev
+      - run: npm ci
       - run: node --import tsx --test tests/feeds.test.ts
-      - run: node --import tsx scripts/intake.ts
+      - run: CHROME="$(command -v google-chrome)" node --import tsx scripts/intake.ts
         env:
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           AUTO_RELEASES: "1"

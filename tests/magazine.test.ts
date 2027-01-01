@@ -279,6 +279,18 @@ test("calendar web-only issue is atomic, gated, and idempotent", async () => {
     const rows =
       await sql`select j.channel from published p join publication_jobs j on j.article_id=p.id where p.data->>'title' like '%누에의 음양사%'`;
     assert.deepEqual([...rows], [{ channel: "web" }]);
+    const {storeCalendar}=await import("../lib/sources")
+    const {daewonList}=await import("../lib/korean-schedules")
+    const domestic='<div class="view-tit">'+m+'월 발행예정 작품목록 '+date+'</div><div class="view-contents">누에의 음양사 18<br>미확인 4</div>'
+    const books=daewonList("https://www.dwci.co.kr/front/event/noticeView?iIdx=1234",domestic)
+    assert.equal(await storeCalendar(books),2)
+    assert.equal(await storeCalendar(books),0)
+    assert.equal(await publishOfficial(books[1],domestic),false)
+    assert.equal(await publishOfficial(books[0],domestic.replace("18","19")),false)
+    assert.equal(await publishOfficial(books[0],domestic),true)
+    assert.equal(await publishOfficial(books[0],domestic),false)
+    const markets=await sql`select data->>'releaseMarket' as market from published where data->>'title' like '%누에의 음양사%' order by market`
+    assert.deepEqual(markets.map(row=>row.market),["jp","kr"])
     const listing =
       '<main><div class="term-set">' +
       date.replaceAll("-", "/") +

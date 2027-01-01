@@ -301,3 +301,45 @@ test("all February series have an introduction, including works without Korean t
   assert.match(data.title, /제로와 햐쿠/);
   assert.match(data.blocks[0].text, /ゼロとヒャク/);
 });
+
+import {
+  dw,
+  daewonList,
+  noticeLinks,
+  reservations,
+} from "../lib/korean-schedules";
+import { parseCalendar } from "../lib/publisher-calendars";
+test("Korean monthly list preserves month precision and rejects unverified volumes", () => {
+  const [notice] = noticeLinks(
+    dw,
+    '<a href="/front/event/noticeView?iIdx=120">2026-12-29 [공지] 1월 발행예정 작품목록</a>',
+    day,
+  );
+  assert.equal(notice.date, "2027-01");
+  const html =
+    '<div class="view-tit">1월 발행예정 작품목록 2026-12-29</div><div class="view-contents">사카모토 데이즈 29<br>다른 작품 4<br>연기 1</div>';
+  const [book, unknown] = daewonList(notice.sourceUrl, html, day);
+  assert.equal(book.release?.date, "2027-01");
+  assert.ok(confirmSchedule(book, html, day));
+  assert.ok(!confirmSchedule(book, html.replace("29<br>", "30<br>"), day));
+  assert.equal(unknown.release, undefined);
+  assert.equal(daewonList(notice.sourceUrl, html, "2027-02-01").length, 0);
+});
+test("bookstore presales stay private and must match the publisher", () => {
+  const html =
+    '<title>YES24</title><div class="itemUnit"><span class="info_pubGrp"><b class="info_pub">소미미디어</b>2027년 1월</span><i class="gd_res">[만화]</i><em class="txt">예약판매</em><a class="gd_name" href="/product/goods/123">작품 1</a></div>';
+  assert.equal(
+    reservations("소미미디어 · 예약", html, day)[0].release,
+    undefined,
+  );
+  assert.equal(reservations("학산문화사 · 예약", html, day).length, 0);
+});
+test("publisher listing requires matching future volume, creator and date", () => {
+  const html =
+    '<a href="/comic/products/123"><p>2027年1月15日発売</p><p>ブルーロック（４２）</p><p>作家</p><p>定価</p></a>';
+  const p = "고단샤 · 종이책 발매표";
+  const [lead] = parseCalendar(p, html, day);
+  assert.ok(confirmSchedule(lead, html, day));
+  assert.equal(confirmSchedule(lead, html.replace("15", "16"), day), undefined);
+  assert.equal(parseCalendar(p, html, "2027-01-15").length, 0);
+});

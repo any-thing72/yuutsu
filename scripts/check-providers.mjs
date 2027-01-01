@@ -27,7 +27,7 @@ async function read(path) {
 }
 const xml = await read("/rss.xml");
 const map = await read("/sitemap.xml");
-const news = await read("/articles?category=" + encodeURIComponent("뉴스"));
+let news = "";
 const rss = load(xml, { xml: true });
 const sitemap = load(map, { xml: true });
 const paths = new Set(
@@ -44,6 +44,17 @@ for (const [market, label] of [
   const page = load(await read(route + "&market=" + market));
   assert.equal(page(".news-markets [aria-current=page]").text(), label);
   console.log(label, page(".stories h3").length);
+  if (market === "jp") news = page.html();
+  else {
+    const first = page(".stories a[href^='/article/']").first().attr("href");
+    if (first && /^\/article\/[a-f0-9-]{36}$/.test(first)) {
+      const html = await read(first);
+      console.log(
+        "한국 발매 예정 첫 기사 작품 소개",
+        load(html)(".work-note p").length,
+      );
+    }
+  }
 }
 
 if (process.env.CHROME) {
@@ -120,7 +131,9 @@ for (const item of rss("item").toArray()) {
     console.log("작품 소개", load(html)(".work-note p").length);
     assert.ok(
       (!isbn || html.includes(isbn)) &&
-        /shonenjump[.]com|shonenmagazine[.]com/.test(html),
+        /shonenjump[.]com|shonenmagazine[.]com|kodansha[.]co[.]jp|shogakukan-comic[.]jp|kadokawa[.]co[.]jp|square-enix[.]com|hakusensha[.]co[.]jp|akitashoten[.]co[.]jp/.test(
+          html,
+        ),
     );
   }
   seen.add(key);

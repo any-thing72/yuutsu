@@ -1,3 +1,6 @@
+import { readInputs } from "./calendar-input";
+import { isCalendar, calendarUrl } from "../lib/publisher-calendars";
+import { dw, isKorean } from "../lib/korean-schedules";
 import { sql, settings } from "../lib/db";
 import {
   feeds,
@@ -9,7 +12,7 @@ import {
   type Lead,
 } from "../lib/manga-feeds";
 import { alreadyCovered, publishOfficial } from "../lib/official-news";
-import { storeRecord } from "../lib/sources";
+import { storeCalendar, storeRecord } from "../lib/sources";
 import { koreaDay } from "../lib/trend-metrics";
 
 const live = process.env.AUTO_RELEASES === "1";
@@ -21,8 +24,29 @@ function reason(e: unknown) {
   return code && /^[A-Z0-9_]{5,20}$/.test(code) ? code : "수집 또는 저장 오류";
 }
 let magazineCheck: Promise<string> | undefined;
+const checks = new Map<string, Promise<string>>();
 async function verify(item: Lead) {
   const r = item.release;
+  if (isCalendar(item.provider) || isKorean(item.provider)) {
+    if (!r) return 0;
+    const url = r.seriesUrl;
+    if (
+      isCalendar(item.provider)
+        ? url !== calendarUrl(item.provider)
+        : item.provider !== dw ||
+          !/^https:\/\/www\.dwci\.co\.kr\/front\/event\/noticeView\?iIdx=\d+$/.test(
+            url,
+          )
+    )
+      return 0;
+    if (await alreadyCovered(sql, item)) return 0;
+    if (!checks.has(url)) {
+      await new Promise((resolve) => setTimeout(resolve, 950));
+      checks.set(url, download(url));
+    }
+    const html = await checks.get(url)!;
+    return Number(live && (await publishOfficial(item, html)));
+  }
   if (
     !r ||
     r.date <= koreaDay() ||
@@ -52,16 +76,19 @@ async function collect(provider: Provider) {
     total = 0;
   const errors = new Set<string>();
   try {
-    const leads = await readFeed(provider);
+    const batch = isCalendar(provider) || isKorean(provider);
+    const leads = batch ? await readInputs(provider) : await readFeed(provider);
+    if (batch) imported = await storeCalendar(leads);
     total = leads.length;
     for (const item of leads) {
       try {
         if (item.sourceUrl.length > 1900) continue;
         if (
-          await storeRecord(item, {
+          !batch &&
+          (await storeRecord(item, {
             kind: item.release ? "공식 일정" : "취재 후보",
             seriesUrl: item.release?.seriesUrl,
-          })
+          }))
         )
           imported++;
         published += await verify(item);
@@ -82,7 +109,11 @@ try {
   if (!process.env.DATABASE_URL) throw Error("DATABASE_URL");
   if ((await settings()).enabled) {
     let successes = 0;
-    for (const provider of Object.keys(feeds) as Provider[])
+    for (const provider of (Object.keys(feeds) as Provider[]).sort(
+      (a, b) =>
+        Number(isKorean(a) || isCalendar(a)) -
+        Number(isKorean(b) || isCalendar(b)),
+    ))
       successes += Number(await collect(provider));
     if (!successes) process.exitCode = 1;
   } else console.log("자동화 중지");
