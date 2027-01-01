@@ -1,10 +1,10 @@
-import { load } from "cheerio";
 import { sql, settings } from "../lib/db";
 import {
   feeds,
+  kodansha,
   readFeed,
   download,
-  confirmJump,
+  confirmSchedule,
   type Provider,
   type Lead,
 } from "../lib/manga-feeds";
@@ -20,31 +20,27 @@ function reason(e: unknown) {
   const code = (e as { code?: string })?.code;
   return code && /^[A-Z0-9_]{5,20}$/.test(code) ? code : "수집 또는 저장 오류";
 }
+let magazineCheck: Promise<string> | undefined;
 async function verify(item: Lead) {
   const r = item.release;
   if (
     !r ||
     r.date <= koreaDay() ||
-    !/^https:\/\/www\.shonenjump\.com\/j\/rensai\/_list\/[a-zA-Z0-9_-]+\/$/.test(
-      r.seriesUrl,
-    ) ||
+    (item.provider === kodansha
+      ? r.seriesUrl !== feeds[kodansha]
+      : !/^https:\/\/www\.shonenjump\.com\/j\/rensai\/_list\/[a-zA-Z0-9_-]+\/$/.test(
+          r.seriesUrl,
+        )) ||
     (await alreadyCovered(sql, item))
   )
     return 0;
   await new Promise((resolve) => setTimeout(resolve, 800));
-  const details = await download(r.seriesUrl);
-  const proof = confirmJump(item, details);
+  const details = await (item.provider === kodansha
+    ? (magazineCheck ??= download(feeds[kodansha]))
+    : download(r.seriesUrl));
+  const proof = confirmSchedule(item, details);
   if (!proof) {
-    const $ = load(details);
-    const card = $("article.c-comicsCard").first();
-    const label = card.text().trim().replace(/\s+/g, " ").slice(0, 64);
-    console.log(
-      "대조 보류",
-      item.title,
-      label,
-      "ISBN 링크",
-      card.find("a[href*='?isbn=']").length,
-    );
+    console.log("대조 보류", item.title);
     return 0;
   }
   console.log("일정 일치", item.title, r.date, proof.isbn);

@@ -63,10 +63,14 @@ test("Atom and indexed reports remain leads; reject forged attribution", () => {
   );
 });
 import { confirmJump } from "../lib/manga-feeds";
-test("web automation requires a second matching print listing, correct ISBN and future date", () => {
+test("web automation requires a second matching Jump listing, valid ISBN when linked and future date", () => {
   const [row] = parseJump(card(), day);
   const html =
     '<article class="c-comicsCard">作例【2】 2027年1月4日(月)発売予定 <a href="https://www.shueisha.co.jp/books/items/contents.html?isbn=978-4-08-885318-5">紙版</a></article>';
+  assert.equal(
+    confirmJump(row, html.replace(/<a .+<\/a>/, ""), day)?.isbn,
+    null,
+  );
   assert.equal(confirmJump(row, html, day)?.isbn, "9784088853185");
   for (const other of [
     html + html,
@@ -83,7 +87,7 @@ test("web automation requires a second matching print listing, correct ISBN and 
     undefined,
   );
 });
-test("Kodansha listings stay private without a second record", () => {
+test("Kodansha listings without structured authors remain private", () => {
   const [item] = parseFeed(
     "고단샤 · 매거진 신간",
     '<main><div class="term-set">2027/01/15発売 <div class="comic">作例（２） 作者 購入する</div></div></main>',
@@ -92,4 +96,26 @@ test("Kodansha listings stay private without a second record", () => {
   assert.equal(item.title, "作例（２）");
   assert.equal(item.release, undefined);
   assert.equal(item.date, "2027-01-15");
+});
+
+import { confirmSchedule, kodansha } from "../lib/manga-feeds";
+test("publisher schedule must confirm the precise future standard edition twice", () => {
+  const listing = (date = "2027/01/15", title = "作例（２）") =>
+    '<main><div class="term-set">' +
+    date +
+    '発売 <div class="comic"><div class="title">' +
+    title +
+    '</div> <div class="creator">作者</div> 購入する</div></div></main>';
+  const [item] = parseFeed(kodansha, listing(), day);
+  assert.ok(confirmSchedule(item, listing(), day));
+  assert.equal(confirmSchedule(item, listing(), "2027-01-15"), undefined);
+  assert.equal(confirmSchedule(item, listing("2027/01/16"), day), undefined);
+  assert.equal(
+    confirmSchedule(item, listing().replace("作者", "別人"), day),
+    undefined,
+  );
+  assert.equal(
+    confirmSchedule(item, listing() + listing("2027/01/16"), day),
+    undefined,
+  );
 });

@@ -227,7 +227,7 @@ test("metadata-only collection stops before spending; old citations remain avail
 });
 
 import { publishOfficial, covered } from "../lib/official-news";
-import { parseJump } from "../lib/manga-feeds";
+import { parseJump, parseFeed, kodansha } from "../lib/manga-feeds";
 import { storeRecord } from "../lib/sources";
 import { dayAt, koreaDay } from "../lib/trend-metrics";
 test("calendar web-only issue is atomic, gated, and idempotent", async () => {
@@ -279,8 +279,20 @@ test("calendar web-only issue is atomic, gated, and idempotent", async () => {
     const rows =
       await sql`select j.channel from published p join publication_jobs j on j.article_id=p.id where p.data->>'title' like '%누에의 음양사%'`;
     assert.deepEqual([...rows], [{ channel: "web" }]);
+    const listing =
+      '<main><div class="term-set">' +
+      date.replaceAll("-", "/") +
+      '発売 <div class="comic"><div class="title">作例（３）</div> <div class="creator">作者</div></div></div></main>';
+    const [item] = parseFeed(kodansha, listing);
+    await storeRecord({ ...item, authors: "" }, { kind: "취재 후보" });
+    assert.equal(await publishOfficial(item, listing), true);
+    assert.equal(await publishOfficial(item, listing), false);
+    const [notice] =
+      await sql`select data from published where data->>'title' like '%作例%'`;
+    assert.doesNotMatch(JSON.stringify(notice.data), /ISBN|null권|종이책/);
+    assert.equal(notice.data.refs.length, 1);
   } finally {
-    await sql`delete from published where id in (select article_id from publication_jobs where result->>'isbn'='9784088853185')`;
+    await sql`delete from published where id in (select article_id from publication_jobs where result->>'mode'='official_calendar')`;
     await sql`delete from editorial_approvals where actor='system:official_calendar'`;
     await sql`update settings set data=${sql.json(data)}`;
   }

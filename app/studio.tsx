@@ -188,7 +188,7 @@ export async function SourceDesk() {
     <section>
       <details>
       <summary>수집 상태 · 자료원 {health.length}곳 · 오류 {health.filter(h=>h.error).length}건</summary>
-      <p>공식 신간 일정과 권별 서지가 일치하면 웹에 자동 공개합니다. 뉴스 링크는 편집자가 확인 메모를 등록해야 집필에 쓸 수 있습니다.</p>
+      <p>출판사 공식 일정에서 신간 발매일과 권수를 확인하면 웹에 자동 공개합니다. 뉴스 링크는 편집자가 확인 메모를 등록해야 집필에 쓸 수 있습니다.</p>
       {!health.length && "Crossref · 실행 전"}
       {health.map((h) => (
         <p key={h.provider}>

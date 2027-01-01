@@ -17,6 +17,7 @@ export const feeds = {
   "코믹 나탈리 · Google 뉴스 색인": index.href,
 };
 export type Provider = keyof typeof feeds;
+export const kodansha: Provider = "고단샤 · 매거진 신간";
 export const jump: Provider = "슈에이샤 · 점프 신간";
 export const natalie: Provider = "코믹 나탈리 · Google 뉴스 색인";
 export type Release = {
@@ -240,7 +241,7 @@ export function isbn13(value: string) {
   );
 }
 
-// Only a matching future print edition in the official volume list can be announced.
+// A missing catalogue link does not establish print format. Never ignore a malformed ISBN.
 export function confirmJump(lead: Lead, html: string, today = koreaDay()) {
   const r = lead.release;
   if (
@@ -274,6 +275,8 @@ export function confirmJump(lead: Lead, html: string, today = koreaDay()) {
   )
     return;
   const href = matches.find("a[href*='?isbn=']").first().attr("href") ?? "";
+  if (!href && !matches.find("a[href*=isbn]").length && /発売予定$/.test(text))
+    return { isbn: null, bookUrl: null };
   const code =
     /^https:\/\/www\.shueisha\.co\.jp\/books\/items\/contents\.html\?isbn=([\d-]+)$/.exec(
       href,
@@ -282,11 +285,12 @@ export function confirmJump(lead: Lead, html: string, today = koreaDay()) {
     return { isbn: code.replaceAll("-", ""), bookUrl: href };
 }
 
-// One listing only. Keep these as leads until we can check a second official record.
+// Use only regular volumes with a dedicated title and author in a dated schedule.
 function magazineSchedule(html: string, today: string) {
   const provider = "고단샤 · 매거진 신간";
   const $ = load(html);
   const result = new Map<string, Lead>();
+  const conflict = new Set<string>();
   let dated = 0;
   for (const term of $("main .term-set").toArray()) {
     const label = clean($(term).text()).match(/^(\d{4}\/\d{2}\/\d{2})発売/);
@@ -302,12 +306,36 @@ function magazineSchedule(html: string, today: string) {
       if (date < dayAt(today, -7) || date > dayAt(today, 90)) continue;
       const sourceUrl =
         feeds[provider] + "#:~:text=" + encodeURIComponent(title);
+      const heading = clean($(book).children(".title").text()),
+        byline = clean($(book).children(".creator").text());
+      const number = /^(.+?)（([０-９0-9]{1,3})）$/u.exec(title)!;
+      const volume = Number(number[2].normalize("NFKC"));
+      const author = byline || "";
+      const confirmed =
+        heading === title &&
+        volume > 0 &&
+        author.length > 0 &&
+        author.length <= 100 &&
+        !/購入|試し読み|https?:|[<>]/.test(author) &&
+        !/延期|中止|変更|未定|特装版|限定版|小説|画集|ガイドブック/.test(
+          clean($(book).text()),
+        );
+      if (result.has(sourceUrl)) conflict.add(sourceUrl);
       result.set(sourceUrl, {
         provider,
         sourceUrl,
         date,
         title,
-        authors: "",
+        authors: confirmed ? author : "",
+        release: confirmed
+          ? {
+              work: number[1],
+              author,
+              volume,
+              date,
+              seriesUrl: feeds[kodansha],
+            }
+          : undefined,
         rights:
           "고단샤 단행본 일정 · 원문 확인용 링크, 이미지와 본문 전재 제외",
         note: "",
@@ -315,5 +343,31 @@ function magazineSchedule(html: string, today: string) {
     }
   }
   if (!dated) throw Error("format");
-  return [...result.values()];
+  return [...result.values()].filter((x) => !conflict.has(x.sourceUrl));
+}
+
+export function confirmSchedule(lead: Lead, html: string, today = koreaDay()) {
+  if (lead.provider === jump) return confirmJump(lead, html, today);
+  if (
+    lead.provider !== kodansha ||
+    !lead.release ||
+    lead.date <= today ||
+    lead.release.seriesUrl !== feeds[kodansha]
+  )
+    return;
+  const current = magazineSchedule(html, today).find(
+    (x) => x.sourceUrl === lead.sourceUrl,
+  );
+  if (
+    !current?.release ||
+    current.date !== lead.date ||
+    current.title !== lead.title ||
+    current.authors !== lead.authors ||
+    current.release.work !== lead.release.work ||
+    current.release.volume !== lead.release.volume ||
+    current.release.author !== lead.release.author ||
+    current.release.date !== lead.release.date
+  )
+    return;
+  return { isbn: null, bookUrl: null };
 }

@@ -491,7 +491,7 @@ export default async function Desk({
         </label>
         <label>
           <input type="checkbox" name="autoReleases" defaultChecked={cfg!.autoReleases} />{" "}
-          공식 일정과 권별 서지가 일치하는 신간만 웹에 자동 공개 (자동 수집 시)
+          출판사 공식 일정에서 발매일과 권수가 확인된 신간만 웹에 자동 공개 (자동 수집 시)
         </label>
       </SettingsForm>
     );
