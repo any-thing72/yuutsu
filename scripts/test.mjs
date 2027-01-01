@@ -52,6 +52,7 @@ try {
   await test.unsafe(readFileSync("supabase/migrations/202609120001_daily_edition.sql","utf8")).simple();
   await test.unsafe(readFileSync("supabase/migrations/202612310001_manazashi.sql","utf8")).simple();
 await test.unsafe(readFileSync("supabase/migrations/20270101194239_reader_cutover.sql","utf8")).simple();
+await test.unsafe(readFileSync("supabase/migrations/20270101194501_reader_topic_backup.sql","utf8")).simple();
   await test.end();
   const r = spawnSync(
     process.execPath,

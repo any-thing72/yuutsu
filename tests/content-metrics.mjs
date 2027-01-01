@@ -76,7 +76,7 @@ try {
     const send = (b) =>
       fetch("/api/audience/event", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Reader-Event": "1" },
         body: JSON.stringify(b),
       });
     await Promise.all([

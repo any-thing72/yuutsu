@@ -157,7 +157,7 @@ try {
   });
   assert.equal(clicked.status(), 302);
   const [counts] = await sql`select * from audience_daily where target=${a.id}`;
-  assert.ok(+counts.views > 0 && +counts.clicks === 1);
+  assert.equal(counts, undefined, "local review does not create reader traffic");
   await page
     .context()
     .grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });

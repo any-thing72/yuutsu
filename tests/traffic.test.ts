@@ -93,7 +93,18 @@ test("production readers, editor login, persistent opt-out, GA consent and one-o
   assert.ok((await loadMetrics(day, day)).length);
   await sql`insert into analytics_snapshots values('ga4',(now() at time zone 'Asia/Seoul')::date,'[]'::jsonb) on conflict do nothing`;
   assert.ok((await context()).snapshots.some((x) => x.startsWith("ga4")));
+  const [job] =
+    await sql`insert into agent_runs(stage,status,input) values(2,'완료','{"input":{"performanceHints":[{"views":42}],"other":"keep"}}') returning id`;
   await run();
+  const [audit] =
+    await sql`select input,status from agent_runs where id=${job.id}`;
+  assert.deepEqual(audit.input, { input: { other: "keep" } });
+  assert.equal(audit.status, "완료");
+  assert.ok(
+    (
+      await sql`select topic_hints from reader_archive.before_operator_filter`
+    )[0].topic_hints.some((x: { id: string }) => x.id === job.id),
+  );
   assert.equal(await views(), 0);
   assert.equal((await loadMetrics(day, day)).length, 0);
   assert.deepEqual(await contentSignals(), []);
