@@ -36,6 +36,59 @@ const paths = new Set(
     .get(),
 );
 
+const route = "/articles?category=" + encodeURIComponent("뉴스");
+for (const [market, label] of [
+  ["jp", "일본 발매 예정"],
+  ["kr", "한국 발매 예정"],
+]) {
+  const page = load(await read(route + "&market=" + market));
+  assert.equal(page(".news-markets [aria-current=page]").text(), label);
+  console.log(label, page(".stories h3").length);
+}
+
+if (process.env.CHROME) {
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME,
+    args: ["--no-sandbox"],
+  });
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.route("**/*", (r) =>
+      new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
+    );
+    for (const market of ["jp", "kr"]) {
+      const res = await page.goto(origin + route + "&market=" + market, {
+        waitUntil: "domcontentloaded",
+        timeout: 25000,
+      });
+      assert.equal(res?.status(), 200);
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 840 });
+        const rows = await page
+          .locator(".news-markets a")
+          .evaluateAll((links) =>
+            links.map((l) => l.getBoundingClientRect().top),
+          );
+        assert.equal(rows.length, 3);
+        assert.equal(new Set(rows).size, 1);
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+      }
+      console.log(
+        market,
+        "320 / 390 / 1280 px",
+        await page.locator(".stories h3").count(),
+        "articles",
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+}
 const seen = new Set();
 for (const item of rss("item").toArray()) {
   const body = rss(item).find("description").text();
@@ -50,7 +103,7 @@ for (const item of rss("item").toArray()) {
   if (seen.size === 0) {
     assert.ok(news.includes(path));
     const html = await read(path);
-    console.log("작품 소개",load(html)(".work-note p").length)
+    console.log("작품 소개", load(html)(".work-note p").length);
     assert.ok(
       (!isbn || html.includes(isbn)) &&
         /shonenjump[.]com|shonenmagazine[.]com/.test(html),
@@ -62,9 +115,3 @@ console.log(
   "Public RSS and sitemap, unique upcoming edition notices",
   seen.size,
 );
-const route="/articles?category="+encodeURIComponent("뉴스")
-for(const [market,label] of [["jp","일본 발매 예정"],["kr","한국 발매 예정"]]){
- const page=load(await read(route+"&market="+market))
- assert.equal(page(".news-markets [aria-current=page]").text(),label)
- console.log(label,page(".stories h3").length)
-}

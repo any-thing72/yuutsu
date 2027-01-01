@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci --omit=dev
+      - run: npm ci
       - name: Wait for production deployment
         env:
           GH_TOKEN: ${{ github.token }}
@@ -30,4 +30,4 @@ jobs:
             sleep 8
           done
           test "$state" = success
-      - run: node --import tsx scripts/check-providers.mjs
+      - run: CHROME="$(command -v google-chrome)" node --import tsx scripts/check-providers.mjs
