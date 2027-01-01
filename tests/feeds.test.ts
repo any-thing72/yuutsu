@@ -131,3 +131,61 @@ test("publisher schedule must confirm the precise future standard edition twice"
     undefined,
   );
 });
+import { marketFor } from "../lib/releases";
+test("regional news tabs only classify scheduled book releases", () => {
+  const article = {
+    category: "뉴스",
+    title: "『작품』 2권, 일본에서 1월 15일 발매 예정",
+  };
+  assert.equal(marketFor(article), "jp");
+  assert.equal(
+    marketFor({ ...article, title: "『일본 여행』 국내 정식 출간 예정" }),
+    "kr",
+  );
+  assert.equal(
+    marketFor({ ...article, title: "애니메이션 일본 방영 예정" }),
+    "all",
+  );
+  assert.equal(marketFor({ ...article, category: "산업" }), "all");
+  assert.equal(marketFor({ ...article, releaseMarket: "all" }), "all");
+  assert.equal(
+    marketFor({ ...article, title: "다음 달 출간 소식", releaseMarket: "kr" }),
+    "kr",
+  );
+});
+
+import { workNotes } from "../lib/releases";
+test("confirmed works have short credited introductions and unrelated headlines stay unchanged", () => {
+  for (const title of [
+    "나와 로보코",
+    "누에의 음양사",
+    "엑소시스트 키요시",
+    "썸원 헤르츠",
+    "HAL FORMULA",
+    "ウラのレポート",
+    "グレイキースの魔界語訳録",
+    "カノンマスター",
+    "사카모토 데이즈",
+    "여친, 빌리겠습니다",
+    "블루록",
+    "드림☆점보☆걸",
+    "유메네커넥트",
+    "쿠로이와 메다카에게 내 귀여움이 통하지 않아",
+    "샹그릴라 프론티어",
+    "ズレた解釈のぼくら",
+  ]) {
+    const [note] = workNotes({
+      category: "뉴스",
+      title: "『" + title + "』 1권 일본 발매 예정",
+    });
+    assert.ok(note.text.length > 30 && note.text.length < 155);
+    assert.match(
+      note.url,
+      /^https:\/\/(www\.shonenjump\.com|(?:pocket\.)?shonenmagazine\.com)\//,
+    );
+  }
+  assert.equal(
+    workNotes({ category: "뉴스", title: "『블루록』 영화화" }).length,
+    0,
+  );
+});

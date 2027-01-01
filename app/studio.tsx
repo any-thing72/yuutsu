@@ -7,7 +7,7 @@ import { audit, writers } from "../lib/magazine";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { findPress, pressOrigins } from "../lib/press";
-const facts = ["출판사", "연재지", "연재 상태", "시작", "종료", "한국 정발"];
+const facts = ["출판사", "연재지", "연재 상태", "시작", "종료", "한국 정발", "공개용 작품 소개"];
 const providers = [
   "공식 발표",
   "뉴스",
@@ -65,6 +65,7 @@ async function change(f: FormData) {
           break;
         }
         case "정보": {
+          if(g("공개용 작품 소개")&&(g("kind")!=="작품"||!g("official")||!g("checked")||g("공개용 작품 소개").length>200))throw Error("작품 소개는 공식 주소와 확인일을 입력하고 200자 이내로 작성하세요.")
           const [row] =
             await t`insert into manga_entities(kind,name,original,official,checked,facts) values(${g("kind")},${g("name")},${g("original")},${g("official") ? https.parse(g("official")) : null},${g("checked") || null},${t.json(Object.fromEntries(facts.map((k) => [k, g(k)])))}) on conflict(kind,name) do update set original=excluded.original,official=excluded.official,checked=excluded.checked,facts=excluded.facts returning id`;
           await t`delete from article_entities where entity=${row.id}`;

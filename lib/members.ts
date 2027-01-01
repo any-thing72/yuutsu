@@ -1,3 +1,4 @@
+import { publicNote } from "./public-articles";
 import { memberCookie } from "./visitor";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
@@ -107,7 +108,7 @@ export function billingMode() {
 export async function catalog(uid: string | null, admin = false, id?: string) {
   const only = id ? sql`and p.id=${id}::uuid` : sql``;
   return sql`select p.id,p.paid,p.published_at,(select count(*) from comments where article=p.id and state='공개') comments,
- (select string_agg(tag,' ') from (select e.name||' '||coalesce(e.original,'') tag from article_entities l join manga_entities e on e.id=l.entity or exists(select from manga_links where work=l.entity and related=e.id) where article=p.id union select title from collection_articles l join editorial_collections e on e.id=l.collection where article=p.id and approved and not paid union select name from article_concepts l join concepts c on c.id=l.concept where article=p.id and approved) labels) tags,n.external_url is not null linked, (select greatest(1,ceil(sum(length(b->>'text'))/460.0)) from jsonb_array_elements(p.data->'blocks') b) minutes,case when not p.paid or ${admin} then p.data
+ (select string_agg(tag,' ') from (select e.name||' '||coalesce(e.original,'') tag from article_entities l join manga_entities e on e.id=l.entity or exists(select from manga_links where work=l.entity and related=e.id) where article=p.id union select title from collection_articles l join editorial_collections e on e.id=l.collection where article=p.id and approved and not paid union select name from article_concepts l join concepts c on c.id=l.concept where article=p.id and approved) labels) tags,n.external_url is not null linked, (select greatest(1,ceil(sum(length(b->>'text'))/460.0)) from jsonb_array_elements(p.data->'blocks') b) minutes,case when not p.paid or ${admin} then p.data||jsonb_build_object('workNote',${publicNote})
  else jsonb_build_object('id',p.id,'title',p.data->'title','category',p.data->'category','cover',p.data->'cover','locked',true,'refs','[]'::jsonb,'blocks',coalesce((select jsonb_agg(b order by n) from jsonb_array_elements(p.data->'blocks') with ordinality as x(b,n) where n<=coalesce(c.preview,0) and n<jsonb_array_length(p.data->'blocks')),'[]'::jsonb)) end as data from published p left join confirmed_naver n on n.article_id=p.id left join content_access_policies c on c.article=p.id where published_at<=now() ${only} order by published_at desc`;
 }
 

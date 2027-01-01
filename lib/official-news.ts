@@ -153,7 +153,7 @@ export async function publishOfficial(lead: Lead, details: string) {
     }
     const { article: id } = await save(
       t,
-      { title, category: "뉴스", blocks, refs },
+      { title, category: "뉴스", releaseMarket:"jp", blocks, refs },
       undefined,
       undefined,
       undefined,

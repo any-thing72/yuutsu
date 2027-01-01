@@ -6,7 +6,9 @@ import { useState } from "react";
 import { Block, kinds } from "../lib/model";
 import { act } from "./actions";
 import { ArrowUp, ArrowDown, Trash2 } from "lucide-react";
+import {markets,type ReleaseMarket} from "../lib/releases"
 type Draft = {
+  releaseMarket?:ReleaseMarket|null;
   title: string;
   category: string;
   cover?: string | null;
@@ -66,6 +68,12 @@ export function Edit({
             <option key={c}>{c}</option>
           ))}
         </select>
+        {d.category==="뉴스"&&<select aria-label="뉴스 분류" value={d.releaseMarket||""} onChange={e=>set({...d,releaseMarket:e.target.value as ReleaseMarket||undefined})}>
+          <option value="">제목에서 발매 지역 구분</option>
+          <option value="all">일반 뉴스</option>
+          <option value="jp">{markets.jp}</option>
+          <option value="kr">{markets.kr}</option>
+        </select>}
         <select
           aria-label="대표 삽화"
           value={d.cover || ""}

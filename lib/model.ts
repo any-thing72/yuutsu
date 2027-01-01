@@ -35,6 +35,8 @@ export const block = z
   );
 export type Block = z.infer<typeof block>;
 export type Article = {
+  workNote?:import("./releases").Note|null;
+  releaseMarket?: "jp"|"kr"|"all"|null;
   date?:string; count?:number; tags?:string;
   linked?: boolean;
   minutes?: number;

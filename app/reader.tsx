@@ -22,6 +22,7 @@ import { sql, local, settings } from "../lib/db";
 import { Comments } from "./comments";
 import { Episode, SeriesList, Works, Press } from "./archive";
 import { menu, minute, section } from "../lib/magazine";
+import {markets,marketFor,workNotes} from "../lib/releases"
 const category = (name: string) =>
   "/articles?category=" + encodeURIComponent(name);
 function Brand() {
@@ -66,7 +67,7 @@ function Grid({ items }: { items: Article[] }) {
           )}
           <Meta a={a} />
           <h3>{a.title}</h3>
-          {!a.cover && <p>{a.summary || a.blocks[0]?.text.slice(0, 90)}</p>}
+          {!a.cover && <p>{workNotes(a)[0]?.text || a.summary || a.blocks[0]?.text.slice(0, 90)}</p>}
         </ArticleLink>
       ))}
     </div>
@@ -234,14 +235,17 @@ export default async function Reader({
   const a = page === "article" ? all.find((x) => x.id === id) : undefined,
     hero = all[0],
     term = q.q?.trim() || "";
+  const news=page==="articles"&&q.category==="뉴스"
+  const market=news&&(q.market==="jp"||q.market==="kr")?q.market:"all"
   const matches = detail
     ? []
     : all.filter(
         (x) =>
+          (market==="all"||marketFor(x)===market)&&
           (!q.category ||
             x.category === q.category ||
             section(x.category) === q.category) &&
-          [x.title, x.tags, x.category, ...x.blocks.map((b) => b.text)]
+          [x.title, x.tags, x.category, ...workNotes(x).map(n=>n.text), ...x.blocks.map((b) => b.text)]
             .join(" ")
             .toLowerCase()
             .includes(term.toLowerCase()),
@@ -384,6 +388,9 @@ export default async function Reader({
                     : "전체 기사"}
               </h1>
             )}
+            {news&&<nav className="tabs news-markets" aria-label="발매 지역">
+              {Object.entries(markets).map(([key,label])=><Link key={key} prefetch={false} aria-current={key===market?"page":undefined} className={key===market?"current":""} href={category("뉴스")+(key==="all"?"":"&market="+key)}>{label}</Link>)}
+            </nav>}
             {page === "search" && (
               <form className="search">
                 <input
@@ -401,7 +408,7 @@ export default async function Reader({
             {matches.length ? (
               <Grid items={matches.slice(0, limit)} />
             ) : (
-              <p>일치하는 기사가 없습니다.</p>
+              <p>{market==="all"?"일치하는 기사가 없습니다.":"아직 "+markets[market]+" 소식이 없습니다."}</p>
             )}
             {limit < matches.length && (
               <Link
@@ -469,6 +476,11 @@ export default async function Reader({
                   <Content b={b} />
                 </div>
               ))}
+              {workNotes(a).map(note=><aside className="work-note" key={note.name}>
+                <h2>작품 소개 · {note.name}</h2>
+                <p>{note.text}</p>
+                <a href={note.url} target="_blank" rel="noreferrer">공식 작품 소개 ↗</a>
+              </aside>)}
               <div data-end />
               {a.linked && <NaverLink id={a.id} />}
               {!a.locked && (

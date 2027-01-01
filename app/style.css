@@ -851,3 +851,9 @@ article figure img{object-fit:contain;max-height:65vh}
   .newsroom a {min-height:48px;white-space:normal}
   .desk-page>h1 {font-size:23px;margin-bottom:16px;padding:0;border:0}
 }
+nav.news-markets{width:100%;padding:0;margin:0 0 24px;gap:clamp(12px,4vw,32px);flex-wrap:nowrap;font-weight:400}
+.news-markets a{min-height:44px}
+.work-note{margin-block:1.4em;padding:1em 0;border-block:1px solid var(--rule)}
+.work-note h2{font-size:1rem;font-weight:600;line-height:1.5;margin:0 0 .4em}
+.work-note p{margin:0;font-size:1rem;line-height:1.85}
+.work-note a{font-size:.86rem}

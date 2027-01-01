@@ -73,7 +73,7 @@ export async function Works({ id }: { id: string }) {
           <Link href={"/search?q=" + encodeURIComponent(e.name)}>{e.name}</Link>{" "}
           {e.original}{" "}
           {Object.entries(e.facts).map(([k, v]) =>
-            v ? (
+            v && k!=="공개용 작품 소개" ? (
               <span key={k}>
                 {" "}
                 · {k} {String(v)}

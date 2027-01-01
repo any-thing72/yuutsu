@@ -4,6 +4,13 @@ import { sql } from "./db";
 import type { Article } from "./model";
 import { siteOrigin } from "./site";
 
+// The only entity fields included in a release note are explicitly public.
+export const publicNote = sql`(select jsonb_build_object('name',e.name,'url',e.official,'text',e.facts->>'공개용 작품 소개')
+  from manga_entities e where p.data->>'category'='뉴스' and e.kind='작품'
+  and e.checked<=current_date and e.official like 'https://%' and length(e.facts->>'공개용 작품 소개') between 1 and 200
+  and (position(('『'||e.name||'』') in (p.data->>'title'))>0 or
+  (nullif(e.original,'') is not null and position(('『'||e.original||'』') in (p.data->>'title'))>0))
+  order by e.checked desc,e.id limit 1)`;
 export const publicArticle = sql`published_at <= now() and not paid`;
 type Publication = { id: string; data: Article; published_at: Date };
 
@@ -42,6 +49,6 @@ export const articleForSearch = cache(async (id: string) => {
 export async function recentArticles(): Promise<Publication[]> {
   if (!process.env.DATABASE_URL) return [];
   return sql<Publication[]>`
-    select id, data, published_at from published where ${publicArticle}
+    select id, data||jsonb_build_object('workNote',${publicNote}) as data, published_at from published p where ${publicArticle}
     order by published_at desc, id desc limit 50`;
 }

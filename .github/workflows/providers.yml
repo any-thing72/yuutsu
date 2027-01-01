@@ -2,14 +2,15 @@ name: Open article provider checks
 on:
   workflow_dispatch:
   push:
-    paths: [scripts/check-providers.mjs]
+    paths: [scripts/check-providers.mjs, lib/releases.ts, .github/workflows/providers.yml]
     branches: [main]
 permissions:
   contents: read
+  statuses: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,4 +19,15 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --omit=dev
+      - name: Wait for production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..36}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq '.statuses[] | select(.context=="Vercel") | .state' | head -1)
+            if [ "$state" = success ]; then break; fi
+            if [ "$state" = failure ]; then exit 1; fi
+            sleep 8
+          done
+          test "$state" = success
       - run: node --import tsx scripts/check-providers.mjs

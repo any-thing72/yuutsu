@@ -1,3 +1,4 @@
+import {workNotes} from "../../lib/releases"
 import { media, type Article } from "../../lib/model";
 import { articleUrl, recentArticles } from "../../lib/public-articles";
 import { siteOrigin } from "../../lib/site";
@@ -39,6 +40,7 @@ function body(article: Article) {
       (source ? "<small>" + escape(source) + "</small>" : "")
     );
   });
+  for(const note of workNotes(article)) blocks.push("<p>"+escape(note.name+" · "+note.text)+" <a href=\""+escape(note.url)+"\">공식 작품 소개</a></p>")
   for (const ref of article.refs) {
     blocks.push(
       "<p>" + escape(ref.title + (ref.url ? " " + ref.url : "")) + "</p>",

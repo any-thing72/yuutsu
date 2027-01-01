@@ -6,6 +6,7 @@ import {minute,bodyLength} from './magazine';
 import { block } from "./model";
 import { sql, json, Tx } from "./db";
 export const draft = z.object({
+  releaseMarket:z.enum(["jp","kr","all"]).nullish(),
   title: z.string().trim().min(1),
   category: z.string().min(1),
   cover: z
@@ -92,6 +93,7 @@ export async function save(
 }
 export async function snapshot(t: Tx, id: string) {
   const [a] = await t`select id,title,category,cover,
+    (select data->>'releaseMarket' from article_versions where article_id=a.id and version=a.version) as "releaseMarket",
     (select jsonb_agg(block order by position) from article_blocks where article_id=a.id) blocks,
     (select jsonb_agg(jsonb_build_object('title',s.title,'doi',s.doi,'pmid',s.pmid,'location',c.location,
       'authors',s.metadata->>'authors','source_url',s.metadata->>'sourceUrl') order by c.position)
