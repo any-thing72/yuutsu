@@ -1,0 +1,22 @@
+name: Korean release source checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/check-korean.mjs', '.github/workflows/korean-sources.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: node --import tsx scripts/check-korean.mjs
