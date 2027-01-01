@@ -187,11 +187,11 @@ export async function Images({ id }: { id: string }) {
     </details>
   );
 }
-export async function SourceDesk() {
+export async function SourceDesk({provider}:{provider:string}) {
   const stories = (await sql`select r.id,r.input,r.output,p.data from agent_runs r join published p on p.id::text=r.input->>'article' where r.input->>'kind'='jp_story' and r.status='검토 대기' order by r.created desc limit 50`).filter(r=>!workNotes(r.data).length)
   const health = await sql`select * from source_health order by provider`;
   const unchecked =
-    await sql`select id,title,metadata from sources join source_documents on id=source_id where access='원문 접근 불가' order by sources.acquired desc limit 100`;
+    await sql`select id,title,metadata from sources join source_documents on id=source_id where access='원문 접근 불가' and not (metadata ? 'reported') and (${provider}::text='' or metadata->>'provider'=${provider}) order by sources.acquired desc,sources.id limit 100`;
   return (
     <section>
       {stories.length>0&&<details>
@@ -206,7 +206,7 @@ export async function SourceDesk() {
       </details>}
       <details>
       <summary>수집 상태 · 자료원 {health.length}곳 · 오류 {health.filter(h=>h.error).length}건</summary>
-      <p>출판사 공식 일정에서 신간 발매일과 권수를 확인하면 웹에 자동 공개합니다. 뉴스 링크는 편집자가 확인 메모를 등록해야 집필에 쓸 수 있습니다.</p>
+      <p>대원씨아이의 월별 계획은 발매 예정 월만 표시합니다. 서점 예약과 이미지 공지는 검토 후보입니다. 집필에 쓸 자료에는 확인 메모를 등록하세요.</p>
       {!health.length && "Crossref · 실행 전"}
       {health.map((h) => (
         <p key={h.provider}>
@@ -241,6 +241,13 @@ export async function SourceDesk() {
           {buttons("자료")}
         </form>
       </details>
+      <form className="bar" method="get" action="/admin/sources">
+        <label>수집처 <select name="provider" defaultValue={provider}>
+          <option value="">전체 자료</option>
+          {health.map(h=><option key={h.provider} value={h.provider}>{h.provider}</option>)}
+        </select></label>
+        <button>조회</button>
+      </form>
       <details>
       <summary>원문 확인 대기 · 최근 {unchecked.length}건</summary>
       {unchecked.map((r) => (

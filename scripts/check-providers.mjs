@@ -100,6 +100,21 @@ if (process.env.CHROME) {
     await browser.close();
   }
 }
+const domestic = rss("item")
+  .toArray()
+  .filter((item) =>
+    rss(item).find("description").text().includes("대원씨아이의 월별 계획"),
+  );
+for (const item of domestic) {
+  const link = rss(item).find("link").text();
+  assert.ok(paths.has(link));
+  const path = new URL(link).pathname;
+  assert.match(path, /^\/article\/[a-f0-9-]{36}$/);
+  const html = await read(path);
+  assert.ok(html.includes("www.dwci.co.kr"));
+  assert.ok(load(html)(".work-note p").length);
+}
+console.log("한국 월별 발행 예정 기사와 작품 소개 확인", domestic.length);
 const releases = rss("item")
   .toArray()
   .filter((item) =>

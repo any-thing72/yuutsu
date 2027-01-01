@@ -491,13 +491,14 @@ export default async function Desk({
         </label>
         <label>
           <input type="checkbox" name="autoReleases" defaultChecked={cfg!.autoReleases} />{" "}
-          출판사 공식 일정에서 발매일과 권수가 확인된 신간만 웹에 자동 공개 (자동 수집 시)
+          출판사 공식 일정과 권수가 확인된 신간만 웹에 자동 공개 (월별 계획 포함)
         </label>
       </SettingsForm>
     );
   else if (tab === "sources") {
+    const provider = typeof q.provider==="string" ? q.provider : "";
     const rows =
-      await sql`select s.id,s.title,s.doi,s.metadata,access,rights from sources s left join source_documents d on d.source_id=s.id order by s.acquired desc limit ${n}`;
+      await sql`select s.id,s.title,s.doi,s.metadata,access,rights from sources s left join source_documents d on d.source_id=s.id where (${provider}::text='' or s.metadata->>'provider'=${provider}) order by s.acquired desc,s.id limit ${n}`;
     more = rows.length === n;
     content = (
       <>
@@ -507,7 +508,7 @@ export default async function Desk({
 
           <Run range="2-3">주제 발굴</Run>
         </div>
-        <SourceDesk/>
+        <SourceDesk provider={provider}/>
         <details>
           <summary>자료 파일 추가</summary>
           <form action={act} className="stack">
@@ -773,7 +774,7 @@ export default async function Desk({
       {error}
       {content}
       {more && (
-        <Link prefetch={false} href={"?limit=" + (n + 20)}>
+        <Link prefetch={false} href={"?limit=" + (n + 20) + (tab==="sources" && q.provider ? "&provider="+encodeURIComponent(q.provider) : "")}>
           더 보기
         </Link>
       )}
