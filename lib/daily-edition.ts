@@ -31,7 +31,7 @@ export async function queueEdition() {
     const day = koreaDay();
     const [counts] = await t`select
    exists(select 1 from pipeline_jobs where status in ('대기','실행 중') and stage<>13) busy,
-   (select count(*) from article_versions v where version=1 and created>=date_trunc('day',now(),'Asia/Seoul') and not exists(select from content_access_policies a where a.article=v.article_id and paid)) drafts,
+   (select count(*) from article_versions v where version=1 and not exists(select from publication_jobs pj where pj.article_id=v.article_id and pj.version=1 and pj.result->>'mode'='official_calendar') and created>=date_trunc('day',now(),'Asia/Seoul') and not exists(select from content_access_policies a where a.article=v.article_id and paid)) drafts,
    (select count(*) from pipeline_jobs where context->>'editionDay'=${day} and context ? 'editionIndex') attempts,
    (select count(*) from pipeline_jobs where context->>'editionDay'=${day} and context ? 'editionIndex' and not context ? 'article') missed`;
     const daily = Math.min(3, Number(row.data.daily ?? defaults.daily));
@@ -59,7 +59,7 @@ async function caps(t: Tx) {
   } as typeof defaults;
 }
 async function webTimes(t: Tx, day: string) {
-  return t`select due from publication_jobs where channel='web' and status in ('발행','예약','발행 중','확인 필요') and (coalesce((result->>'releasedAt')::timestamptz,due) at time zone 'Asia/Seoul')::date=${day}::date`;
+  return t`select due from publication_jobs where channel='web' and (result->>'mode') is distinct from 'official_calendar' and status in ('발행','예약','발행 중','확인 필요') and (coalesce((result->>'releasedAt')::timestamptz,due) at time zone 'Asia/Seoul')::date=${day}::date`;
 }
 export async function webTime(t: Tx, due: string) {
   const cfg = await caps(t),
@@ -90,7 +90,7 @@ export async function webTime(t: Tx, due: string) {
 export async function guardRelease(t: Tx) {
   const cfg = await caps(t);
   const [row] =
-    await t`select count(*) n from publication_jobs where channel='web' and status='발행' and coalesce((result->>'releasedAt')::timestamptz,due)>=date_trunc('day',now(),'Asia/Seoul')`;
+    await t`select count(*) n from publication_jobs where channel='web' and (result->>'mode') is distinct from 'official_calendar' and status='발행' and coalesce((result->>'releasedAt')::timestamptz,due)>=date_trunc('day',now(),'Asia/Seoul')`;
   if (+row.n >= Math.min(3, cfg.daily))
     throw Error("오늘 웹 발행 한도 도달 · 새 시각으로 예약하세요.");
 }

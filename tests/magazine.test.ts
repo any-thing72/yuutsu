@@ -178,3 +178,30 @@ test("metadata-only collection stops before spending; old citations remain avail
   assert.ok(!(await libraryIds(200,true)).includes(id));
   assert.ok((await libraryIds(200)).includes(id));
 });
+
+import {publishOfficial,covered} from "../lib/official-news"
+import {parseJump} from "../lib/manga-feeds"
+import {storeRecord} from "../lib/sources"
+import {dayAt,koreaDay} from "../lib/trend-metrics"
+test("calendar web-only issue is atomic, gated, and idempotent",async()=>{
+ const date=dayAt(koreaDay(),3)
+ const [y,m,d]=date.split("-")
+ const label=y+"年"+m+"月"+d+"日("+"日月火水木金土"[new Date(date).getUTCDay()]+")発売"
+ const [lead]=parseJump('<p>'+label+'</p><ul><li><article class="c-newInfoCard"><a class="c-newInfoCard__link" href="/j/rensai/_list/example/"><h3 class="c-newInfoCard__title">鵺の陰陽師【18】</h3><p class="c-newInfoCard__text">例作者</p></a></article></li></ul>')
+ assert.ok(covered(lead,"『누에의 음양사』 18권"))
+ const html='<article class="c-comicsCard">'+lead.title+' '+label+'予定 <a href="https://www.shueisha.co.jp/books/items/contents.html?isbn=978-4-08-885318-5">紙版</a></article>'
+ const [{data}]=await sql`select data from settings`
+ try{
+ await storeRecord(lead,{kind:"공식 일정",seriesUrl:lead.release!.seriesUrl})
+ await sql`update settings set data=data||'{"enabled":false}'::jsonb`
+ assert.equal(await publishOfficial(lead,html),false)
+ await sql`update settings set data=data||'{"enabled":true}'::jsonb`
+ assert.equal(await publishOfficial(lead,html.replace("予定","延期")),false)
+ assert.equal((await Promise.all([publishOfficial(lead,html),publishOfficial(lead,html)])).filter(Boolean).length,1)
+ const rows=await sql`select j.channel from published p join publication_jobs j on j.article_id=p.id where p.data->>'title' like '%누에의 음양사%'`
+ assert.deepEqual([...rows],[{channel:"web"}])
+ }finally{
+ await sql`delete from published where id in (select article_id from publication_jobs where result->>'isbn'='9784088853185')`
+ await sql`update settings set data=${sql.json(data)}`
+ }
+})

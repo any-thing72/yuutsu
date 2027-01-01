@@ -1,0 +1,32 @@
+name: Manga source intake
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 */4 * * *'
+  push:
+    branches: [main]
+    paths: ['scripts/intake.ts', 'lib/manga-feeds.ts', '.github/workflows/intake.yml']
+permissions:
+  contents: read
+concurrency:
+  group: manga-source-intake
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: node --import tsx --test tests/feeds.test.ts
+      - run: node --import tsx scripts/intake.ts
+        env:
+          DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          AUTO_RELEASES: "0"

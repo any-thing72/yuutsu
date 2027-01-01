@@ -138,7 +138,7 @@ export async function release(t: Tx, id: string, version: number) {
   const [published] =
     await t`insert into published(id,data) values(${id},${json(article)}::text::jsonb) on conflict(id) do update set data=excluded.data returning paid`;
   await t`update articles set status='발행' where id=${id}`;
-  if (!published.paid && process.env.SITE_URL) {
+  if (!published.paid && process.env.SITE_URL && verifiedFact?.result.mode !== "official_calendar") {
     // A draft must never block an otherwise valid web release.
     try {
       await t.savepoint(async (tx) => {

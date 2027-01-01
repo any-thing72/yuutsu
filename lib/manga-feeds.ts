@@ -72,7 +72,7 @@ export function parseJump(html:string,today=koreaDay()):Lead[]{
    dated++;
    const title=work+"【"+volume+"】";
    const sourceUrl=base+"#:~:text="+encodeURIComponent(title);
-   if(found.has(sourceUrl)&&found.get(sourceUrl)?.date!==date)conflicts.add(sourceUrl);
+   if(found.has(sourceUrl)&&(found.get(sourceUrl)?.date!==date||found.get(sourceUrl)?.authors!==author||found.get(sourceUrl)?.release?.seriesUrl!==seriesUrl))conflicts.add(sourceUrl);
    found.set(sourceUrl,{provider:jump,title,date,authors:author,sourceUrl,
      rights:"슈에이샤 공식 일정 · 일본판 서지 사실만 사용, 원문과 이미지 전재 제외",
      note:"슈에이샤 주간 소년 점프 단행본 일정에 기재된 일본판 발매일은 "+date+"이다. 작품과 권수는 "+title+", 작가 표기는 "+author+"이다. 한국어판 일정은 이 자료로 확인할 수 없다.",
@@ -82,8 +82,8 @@ export function parseJump(html:string,today=koreaDay()):Lead[]{
  return [...found.values()].filter(x=>!conflicts.has(x.sourceUrl)&&x.date>=dayAt(today,-7)&&x.date<=dayAt(today,90)).sort((a,b)=>a.date.localeCompare(b.date));
 }
 
-export async function readFeed(provider:Provider){
- const r=await fetch(feeds[provider],{headers:{"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"},redirect:"error",signal:AbortSignal.timeout(18000)});
+export async function download(url:string){
+ const r=await fetch(url,{headers:{"User-Agent":"MANAZASHI/1.0 (+https://yuutsu.vercel.app)"},redirect:"error",signal:AbortSignal.timeout(18000)});
  if(!r.ok)throw Error("HTTP "+r.status);
  if(!r.body)throw Error("format");
  const parts:Buffer[]=[];let bytes=0;
@@ -91,5 +91,28 @@ export async function readFeed(provider:Provider){
    if((bytes+=chunk.byteLength)>4000000)throw Error("size");
    parts.push(Buffer.from(chunk));
  }
- return parseFeed(provider,Buffer.concat(parts).toString("utf8"));
+ return Buffer.concat(parts).toString("utf8");
+}
+export async function readFeed(provider:Provider){
+ return parseFeed(provider,await download(feeds[provider]));
+}
+
+export function isbn13(value:string){
+ const digits=value.replaceAll("-","");
+ return /^97[89]\d{10}$/.test(digits) && [...digits].reduce((n,d,i)=>n+Number(d)*(i%2?3:1),0)%10===0;
+}
+
+// Only a matching future print edition in the official volume list can be announced.
+export function confirmJump(lead:Lead,html:string,today=koreaDay()){
+ const r=lead.release;
+ if(lead.provider!==jump||!r||r.date<=today||r.date!==lead.date||!/^https:\/\/www\.shonenjump\.com\/j\/rensai\/_list\/[a-zA-Z0-9_-]+\/$/.test(r.seriesUrl))return;
+ const $=load(html);
+ const matches=$("article.c-comicsCard").filter((_,e)=>clean($(e).text()).startsWith(lead.title+" "));
+ if(matches.length!==1)return;
+ const text=clean(matches.text()).slice(lead.title.length).trim();
+ const match=/^(\d{4})年(\d{1,2})月(\d{1,2})日[（(]([日月火水木金土])[）)]発売予定(?:\s|$)/.exec(text);
+ if(!match||/延期|中止|未定|変更/.test(text)||match.slice(1,4).map(x=>x.padStart(2,"0")).join("-")!==lead.date||"日月火水木金土"[new Date(lead.date).getUTCDay()]!==match[4])return;
+ const href=matches.find("a[href*='?isbn=']").first().attr("href")??"";
+ const code=/^https:\/\/www\.shueisha\.co\.jp\/books\/items\/contents\.html\?isbn=([\d-]+)$/.exec(href)?.[1];
+ if(code&&isbn13(code))return {isbn:code.replaceAll("-",""),bookUrl:href};
 }

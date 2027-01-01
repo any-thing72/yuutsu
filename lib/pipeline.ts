@@ -736,7 +736,7 @@ async function execute(
     );
   if (stage === 5 && !article) {
     const [r] =
-      await sql`select count(*) n from article_versions where version=1 and not exists(select from articles a where a.id=article_versions.article_id and a.id=${c.replacement || null} and a.status='반려') and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
+      await sql`select count(*) n from article_versions where version=1 and not exists(select from publication_jobs pj where pj.article_id=article_versions.article_id and pj.version=1 and pj.result->>'mode'='official_calendar') and not exists(select from articles a where a.id=article_versions.article_id and a.id=${c.replacement || null} and a.status='반려') and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
     check(Number(r.n) < cfg.daily, "일일 기사 한도 도달");
   }
   const link = process.env.SITE_URL + "/article/" + c.article;
@@ -1017,7 +1017,7 @@ async function execute(
           }
           // Concurrent manual and scheduled runs must share the same daily slot.
           await t`select pg_advisory_xact_lock(24997)`;
-          const [today] = await t`select count(*) n from article_versions where version=1 and not exists(select from articles a where a.id=article_versions.article_id and a.id=${c.replacement || null} and a.status='반려') and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
+          const [today] = await t`select count(*) n from article_versions where version=1 and not exists(select from publication_jobs pj where pj.article_id=article_versions.article_id and pj.version=1 and pj.result->>'mode'='official_calendar') and not exists(select from articles a where a.id=article_versions.article_id and a.id=${c.replacement || null} and a.status='반려') and not exists(select from content_access_policies where article=article_versions.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul')`;
           if (Number(today.n) >= cfg.daily) return "일일 한도 도달";
           const other=await t`select a.title,t.question,t.data->>'knowledge' finding from article_versions v join articles a on a.id=v.article_id left join topics t on t.id=a.topic_id where v.version=1 and v.created>=date_trunc('day',now(),'Asia/Seoul') and a.id is distinct from ${c.replacement||null}`;
           if(other.some(x=>normalizedQuestion(x.title)===normalizedQuestion(data.title)||

@@ -64,7 +64,7 @@ try {
     if (
       draft &&
       (
-        await sql`select count(*) from article_versions v where version=1 and article_id is distinct from ${replacement} and not exists(select from content_access_policies c where c.article=v.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul') having count(*)>=${cfg.daily}`
+        await sql`select count(*) from article_versions v where version=1 and not exists(select from publication_jobs pj where pj.article_id=v.article_id and pj.version=1 and pj.result->>'mode'='official_calendar') and article_id is distinct from ${replacement} and not exists(select from content_access_policies c where c.article=v.article_id and paid) and created>=date_trunc('day',now(),'Asia/Seoul') having count(*)>=${cfg.daily}`
       ).length
     )
       throw Error("오늘 신규 기사 한도에 도달했습니다.");

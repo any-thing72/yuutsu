@@ -14,12 +14,15 @@ export const record = z.object({
   doi: z.string().optional(),
 });
 export async function register(input: unknown) {
+  return storeRecord(input);
+}
+export async function storeRecord(input: unknown, automatic?: {kind: "공식 일정" | "취재 후보"; seriesUrl?:string}) {
   const { title, rights, note, doi, ...metadata } = record.parse(input);
   return sql.begin(async (t) => {
     const [s] =
-      await t`insert into sources(title,doi,metadata) values(${title},${doi || null},${t.json({ ...metadata, reviewed: !!note })}) on conflict do nothing returning id`;
+      await t`insert into sources(title,doi,metadata) values(${title},${doi || null},${t.json({ ...metadata, ...(automatic ? {intake:automatic.kind,seriesUrl:automatic.seriesUrl||"", reviewed:false} : {reviewed: !!note}) })}) on conflict do nothing returning id`;
     if (!s) return;
-    await t`insert into source_documents(source_id,access,sections,rights) values(${s.id},${note ? "일부 본문 확보" : "원문 접근 불가"},${t.json(note ? [{ heading: "편집자 확인 메모", text: note }] : [])},${rights})`;
+    await t`insert into source_documents(source_id,access,sections,rights) values(${s.id},${note ? "일부 본문 확보" : "원문 접근 불가"},${t.json(note ? [{ heading: automatic ? "공식 일정 서지 대조" : "편집자 확인 메모", text: note }] : [])},${rights})`;
     return String(s.id);
   });
 }

@@ -54,7 +54,7 @@ try {
   await test.end();
   const r = spawnSync(
     process.execPath,
-    ["--import", "tsx", "--test", "--test-concurrency=1", "tests/daily.test.ts", "tests/pipeline.test.ts", "tests/trends.test.ts","tests/magazine.test.ts"],
+    ["--import", "tsx", "--test", "--test-concurrency=1", "tests/daily.test.ts", "tests/pipeline.test.ts", "tests/trends.test.ts","tests/magazine.test.ts","tests/feeds.test.ts"],
     {
       stdio: "inherit",
       env: {

@@ -181,19 +181,22 @@ export async function Images({ id }: { id: string }) {
   );
 }
 export async function SourceDesk() {
-  const health = await sql`select * from source_health`;
+  const health = await sql`select * from source_health order by provider`;
   const unchecked =
-    await sql`select id,title,metadata from sources join source_documents on id=source_id where access='원문 접근 불가' order by sources.acquired desc limit 50`;
+    await sql`select id,title,metadata from sources join source_documents on id=source_id where access='원문 접근 불가' order by sources.acquired desc limit 100`;
   return (
     <section>
-      <h2>수집 상태</h2>
+      <details>
+      <summary>수집 상태 · 자료원 {health.length}곳 · 오류 {health.filter(h=>h.error).length}건</summary>
+      <p>공식 신간 일정과 권별 서지가 일치하면 웹에 자동 공개합니다. 뉴스 링크는 편집자가 확인 메모를 등록해야 집필에 쓸 수 있습니다.</p>
       {!health.length && "Crossref · 실행 전"}
       {health.map((h) => (
         <p key={h.provider}>
-          {h.provider} · 최근 성공 {h.last_ok?.toISOString() || "없음"} ·{" "}
-          {h.imported}건 {h.error}
+          {h.provider} · 최근 성공 {h.last_ok?.toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}) || "없음"} ·{" "}
+          신규 {h.imported}건 {h.error}
         </p>
       ))}
+      </details>
       <details>
         <summary>공식 링크와 확인 메모 등록</summary>
         <form action={change} className="stack">
@@ -220,10 +223,12 @@ export async function SourceDesk() {
           {buttons("자료")}
         </form>
       </details>
+      <details>
+      <summary>원문 확인 대기 · 최근 {unchecked.length}건</summary>
       {unchecked.map((r) => (
         <details key={r.id}>
-          <summary>{r.title}</summary>
-          <a href={r.metadata.sourceUrl}>원문 확인</a>
+          <summary>{r.metadata.provider} · {r.metadata.date} · {r.title}</summary>
+          <a href={r.metadata.sourceUrl} target="_blank" rel="noreferrer">원문 확인 ↗</a>
           <form className="stack" action={change}>
             {hidden(r.id)}
             {field("rights", "확인한 이용 조건", "", true)}
@@ -232,6 +237,7 @@ export async function SourceDesk() {
           </form>
         </details>
       ))}
+      </details>
     </section>
   );
 }

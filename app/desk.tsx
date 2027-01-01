@@ -97,7 +97,7 @@ function Source({ s }: { s: Record<string, any> }) {
     <DeferredDetail
       kind="source"
       id={s.id}
-      label={s.title + " · " + (s.access || "미확보")}
+      label={[s.metadata?.provider,s.metadata?.date,s.title,s.metadata?.intake==="취재 후보" && !s.metadata?.reviewed ? "확인 대기" : s.metadata?.intake==="공식 일정" ? "발매 일정" : s.access].filter(Boolean).join(" · ")}
     >
       <p>{s.doi}</p>
       <p>{s.rights}</p>
@@ -293,7 +293,7 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
             )}
           </>
         )}
-        <h2>AI 팩트체크</h2>
+        <h2>{facts[0]?.result?.mode === "official_calendar" ? "공식 일정 대조" : "AI 팩트체크"}</h2>
         {facts.length ? (
           <details open={!checks.length}>
             <summary>자동 검증 결과</summary>
@@ -493,18 +493,18 @@ export default async function Desk({
     );
   else if (tab === "sources") {
     const rows =
-      await sql`select s.id,s.title,s.doi,access,rights from sources s left join source_documents d on d.source_id=s.id order by s.acquired desc limit ${n}`;
+      await sql`select s.id,s.title,s.doi,s.metadata,access,rights from sources s left join source_documents d on d.source_id=s.id order by s.acquired desc limit ${n}`;
     more = rows.length === n;
     content = (
       <>
         <div className="bar">
-          <Run range="0-1">서지 수집</Run>
+          <Run range="0-1">Crossref 수집</Run>
           <Run range="2-8">보관 자료로 기사 제작</Run>
-          <SourceDesk/>
+
           <Run range="2-3">주제 발굴</Run>
         </div>
+        <SourceDesk/>
         <details>
-
           <summary>자료 파일 추가</summary>
           <form action={act} className="stack">
             <Pending />
@@ -595,7 +595,7 @@ export default async function Desk({
         <div className="bar">
           <Link prefetch={false} href="/admin/analytics#tokens">토큰 사용량</Link>
           <details><summary>자동 제작</summary><Run range="0-8">수집부터 검증까지 실행</Run></details>
-          <Run range="0-1">서지 수집</Run>
+          <Run range="0-1">Crossref 수집</Run>
           <Run range="2-8">보관 자료로 기사 제작</Run>
           <Link prefetch={false} href="/admin/runs">
             새로고침
