@@ -7,16 +7,21 @@ async function get(url) {
 }
 const clean=s=>s.replace(/\s+/g," ").trim()
 const pause=()=>new Promise(r=>setTimeout(r,850))
-for(const path of ["/ko/community/2101_swork","/ko/product/1111_comics","/ko/policy/terms"]){
-const {$,code,url,html}=await get("https://www.haksanpub.co.kr"+path)
-$("script,style,svg").remove()
-console.log(code,url,clean($("body").text()).slice(0,740))
-console.log("links",$("a[href]").map((_,e)=>$(e).attr("href")).get().filter(x=>x.includes("swork")||x.includes("detail")).slice(0,5))
-console.log("terms",clean($("body").text()).match(/.{0,24}(자동|수집|복제|크롤|저작권).{0,64}/g)?.slice(-6))
-await pause()
+import {chromium} from "playwright-core"
+const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--no-sandbox']})
+async function pageInfo(url){
+const p=await browser.newPage()
+await p.route("**/*",r=>["image","font","media"].includes(r.request().resourceType())?r.abort():r.continue())
+try{
+await p.goto(url,{waitUntil:"domcontentloaded",timeout:18000})
+await p.waitForTimeout(4600)
+const html=await p.content()
+const $=load(html)
+console.log(p.url(),(await p.locator("body").innerText()).replace(/\s+/g," ").slice(0,880))
+console.log("links",[...new Set($("a").map((_,e)=>{const s=clean($(e).text())+" "+$(e).attr("href");return /신간|출간|발매|출시|만화|일정|예정|swork|comics|약관/.test(s)?s.slice(0,105):null}).get())].slice(-10))
+if(url.includes("haksan")) console.log("elements",$("main").html()?.slice(-730),$("button").map((_,e)=>clean($(e).text()).slice(0,30)).get().slice(-20))
+}catch(e){console.log(url,e.message.slice(0,90))}finally{await p.close()}
 }
-const dw=await get("https://www.dwci.co.kr/")
-console.log("dw",dw.html.slice(0,420))
-for(const host of ["www.smgcomic.com","www.somymedia.com","www.somy.co.kr","www.daewonmedia.com","www.bookcube.com","www.aniplustv.com","www.sprezzatura.co.kr","www.dncmedia.co.kr","www.jswon.co.kr","www.sbooks.co.kr"]){
-try{let r=await fetch("https://"+host+"/robots.txt",{signal:AbortSignal.timeout(3800)});console.log(host,r.status,(await r.text()).slice(0,80))}catch{console.log(host,"n/a")}
-}
+await Promise.all(["https://www.haksanpub.co.kr/ko/community/2101_swork","https://www.dwci.co.kr/","https://www.dncmedia.co.kr/","https://www.daewonmedia.com/"].map(pageInfo))
+await browser.close()
+const yes=await get("https://www.yes24.com/robots.txt");console.log("yes",yes.html.slice(0,1000))
