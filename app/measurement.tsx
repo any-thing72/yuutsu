@@ -15,7 +15,7 @@ export function Measurement() {
       if (!googleAllowed(document.cookie)) remove();
     };
     const sync = (event: StorageEvent) => {
-      if (event.key === "google-stop") check();
+      if (event.key === "google-stop") remove();
     };
     if (!googleAllowed(document.cookie)) {
       try {
@@ -57,5 +57,16 @@ export function Measurement() {
       cancelled = true;
     };
   }, [path]);
+  return null;
+}
+
+// Close any consented frames still open in other tabs after signing in.
+export function StopMeasurement() {
+  useEffect(() => {
+    try {
+      localStorage.setItem("google-stop", "off");
+      localStorage.removeItem("google-stop");
+    } catch {}
+  }, []);
   return null;
 }

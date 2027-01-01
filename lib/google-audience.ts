@@ -1,3 +1,4 @@
+import { googleDayStart } from "./traffic-period";
 import { pageId } from "./visitor";
 import { searchReport } from "./search-console";
 import { aggregateDays, type ActivityDay } from "./interest";
@@ -47,11 +48,11 @@ export async function importAudience() {
     GSC_SITE_URL: site,
   } = process.env;
   const day = koreaDay();
-  const [cutover]=await sql`select (magazine_since at time zone 'Asia/Seoul')::date::text as day from settings`
+  const [cutover]=await sql`select ${googleDayStart}::text as ga_start, (magazine_since at time zone 'Asia/Seoul')::date::text as day from settings`
   const done =
     await sql`select provider from analytics_snapshots where day=${day} and (provider='ga4' or (payload->0->>'site'=${site || ""} and payload->0 ? 'queries'))`;
   const needGa =
-    ga && /^\d+$/.test(ga) && !done.some((x) => x.provider === "ga4");
+    day > cutover.ga_start && ga && /^\d+$/.test(ga) && !done.some((x) => x.provider === "ga4");
   const needSearch = !done.some((x) => x.provider === "gsc");
   if (!needGa && !needSearch) return;
   async function save(provider: string, data: unknown) {
@@ -88,7 +89,7 @@ export async function importAudience() {
     )
       throw Error("GA4 불완전한 응답");
     if (!Array.isArray(rows)) throw Error("Google 응답 오류");
-    return rows.filter((row:any)=>(provider==="ga4"?row.dimensionValues[1].value:row.keys[0].replaceAll("-",""))>=cutover.day.replaceAll("-",""));
+    return rows.filter((row:any)=>(provider==="ga4"?row.dimensionValues[1].value:row.keys[0].replaceAll("-",""))>=(provider==="ga4"?cutover.ga_start:cutover.day).replaceAll("-",""));
   }
   async function collect(provider: string, url: string, body: unknown) {
     const rows = await request(provider, url, body);
@@ -124,7 +125,7 @@ export async function importAudience() {
           ":runReport",
         {
           dateRanges: [
-            { startDate: dayAt(day, -180), endDate: dayAt(day, -1) },
+            { startDate: [cutover.ga_start,dayAt(day,-180)].sort()[1], endDate: dayAt(day, -1) },
           ],
           dimensions: [{ name: "pagePath" }, { name: "date" }],
           dimensionFilter: {

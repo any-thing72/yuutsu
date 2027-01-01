@@ -1,4 +1,5 @@
-import { interest, periods } from "./interest";
+import { topicStart } from "./traffic-period";
+import { interest, periods, emptyWindows } from "./interest";
 import { sql } from "./db";
 import { context, audience, matches, type Group } from "./trend-candidates";
 import { koreaDay, dayAt, type Metrics, type Point } from "./trend-metrics";
@@ -41,7 +42,7 @@ export function demand(m: Metrics, a: Observed["actual"], research: boolean) {
     a.views >= 20 ? Math.min(1, a.ownSeconds / a.views / 60) : 0;
   const interest = Math.min(
     1,
-    Math.log1p(a.views + (a.clicks ?? 0)) / Math.log(101),
+    Math.log1p((a.views >= 20 ? a.views : 0) + (a.clicks ?? 0)) / Math.log(101),
   );
   const score =
     30 * level +
@@ -73,7 +74,31 @@ export async function trendInput(
       await refreshTrends(false, stage === 2 ? titles : [question]).catch(
         () => undefined,
       );
-    const { groups, readerDay, searchEnd } = await dashboardData(false);
+    const dashboard = await dashboardData(false);
+    const { readerDay, searchEnd } = dashboard;
+    // Keep small samples visible to editors but out of AI prompts and rankings.
+    const groups = dashboard.groups.map((g) => {
+      const a = g.actual,
+        own = a.views >= 20,
+        ga = (a.ga ?? 0) >= 20;
+      const windows = emptyWindows();
+      for (const n of periods) {
+        const w = a.windows?.[n];
+        if (w && w.current.views >= 20) windows[n].current = w.current;
+        if (w && w.previous.views >= 20) windows[n].previous = w.previous;
+      }
+      return {
+        ...g,
+        actual: {
+          ...a,
+          windows,
+          views: own ? a.views : 0,
+          ownSeconds: own ? a.ownSeconds : 0,
+          ga: ga ? a.ga : null,
+          seconds: ga ? a.seconds : 0,
+        },
+      };
+    });
     const entries = groups
       .flatMap((g) => {
         if (
@@ -163,7 +188,7 @@ export async function trendInput(
     if (!entries.length && !comparisons.length && !searchConsole.length) return;
     const [previous] = comparisons.length
       ? await sql`select data->'interestPlans' plans from topics
-       where data ? 'interestPlans' and created>now()-interval '30 days' order by created desc limit 1`
+       where created>=${topicStart} and data ? 'interestPlans' and created>now()-interval '30 days' order by created desc limit 1`
       : [];
     const asOf = entries
       .map((e) => e.asOf)

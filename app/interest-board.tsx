@@ -1,3 +1,4 @@
+import { topicStart } from "../lib/traffic-period";
 import Link from "next/link";
 import { interest, periods } from "../lib/interest";
 import { dayAt } from "../lib/trend-metrics";
@@ -78,7 +79,7 @@ function Ranking({ board, side }: { board: Board; side: "naver" | "readers" }) {
 export async function InterestBoard({ board }: { board: Board }) {
   const [last] =
     await sql`select plan from topics cross join lateral jsonb_array_elements(data->'interestPlans') plan
- where plan->>'days'=${String(board.period)} order by created desc limit 1`;
+ where created>=${topicStart} and plan->>'days'=${String(board.period)} order by created desc limit 1`;
   const plan = last?.plan;
   return (
     <>

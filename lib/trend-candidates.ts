@@ -1,3 +1,4 @@
+import { readerDayStart, googleReportStart } from "./traffic-period";
 import type { Report } from "./search-console";
 import { aggregateDays, combine, type Windows } from "./interest";
 import { sql } from "./db";
@@ -52,7 +53,7 @@ type Gsc = {
 };
 export async function context() {
   const snapshots =
-    await sql`select distinct on(provider) * from analytics_snapshots where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and day>=${dayAt(koreaDay(), -7)} and not (payload->0 ? 'error') is true order by provider,day desc`;
+    await sql`select distinct on(provider) * from analytics_snapshots where day >= case when provider='ga4' then ${googleReportStart} else (select (magazine_since at time zone 'Asia/Seoul')::date from settings) end and day>=${dayAt(koreaDay(), -7)} and not (payload->0 ? 'error') is true order by provider,day desc`;
   const ga: Ga[] = snapshots.find((x) => x.provider === "ga4")?.payload ?? [];
   const payload = snapshots.find((x) => x.provider === "gsc")?.payload ?? [];
   const report: Report | undefined = payload[0]?.queries
@@ -69,7 +70,7 @@ export async function context() {
     : payload;
   const today = koreaDay();
   const days =
-    await sql`select a.target id,a.day::text as date,a.views,a.active_seconds from audience_daily a join published p on p.id=a.target where not p.paid and a.day between ${dayAt(today, -180)} and ${dayAt(today, -1)}`;
+    await sql`select a.target id,a.day::text as date,a.views,a.active_seconds from audience_daily a join published p on p.id=a.target where not p.paid and p.published_at<=now() and a.day>=${readerDayStart} and a.day between ${dayAt(today, -180)} and ${dayAt(today, -1)}`;
   const own = new Map(
     aggregateDays(
       days.map((r) => ({
@@ -156,11 +157,11 @@ export async function discoverGroups(priority: string[] = []) {
     ...priority.flatMap((x) => discover(x, "현재 검토")),
     ...c.queries.flatMap((x) => discover(x.query, "Search Console")),
     ...c.library
-      .filter((a) => a.views > 0)
+      .filter((a) => a.views >= 20)
       .sort((a, b) => b.views - a.views)
       .flatMap((a) => discover(a.text, "자체 방문")),
     ...c.library
-      .filter((x) => x.ga?.views)
+      .filter((x) => (x.ga?.views??0)>=20)
       .sort((a, b) => b.ga!.views - a.ga!.views)
       .flatMap((x) => discover(x.text, "GA4")),
     ...sources.flatMap((x) => discover(x.title, "논문")),

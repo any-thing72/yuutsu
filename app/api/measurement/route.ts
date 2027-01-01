@@ -1,7 +1,8 @@
 import { gaSettings } from "../../../lib/ga-settings";
 import { googleAllowed } from "../../../lib/visitor";
 
-export function GET(req: Request) {
+import { readerRequest } from "../../../lib/traffic";
+export async function GET(req: Request) {
   const { id, reason } = gaSettings();
   const headers = {
     "Content-Type": "text/html; charset=utf-8",
@@ -13,7 +14,8 @@ export function GET(req: Request) {
   if (
     reason ||
     req.headers.get("sec-fetch-dest") !== "iframe" ||
-    req.headers.get("cookie")?.includes("editor=") ||
+    req.headers.get("sec-fetch-site")!=="same-origin" ||
+    !(await readerRequest(req)) ||
     !/^G-[A-Z0-9]{6,16}$/.test(id) ||
     !googleAllowed(req.headers.get("cookie") || "") ||
     new URL(req.url).search

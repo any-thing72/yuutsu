@@ -1,3 +1,4 @@
+import { readerDayStart, topicStart } from "../lib/traffic-period";
 import {TokenUsage} from "./token-usage";
 import { ContentBoard } from "./content-board";
 import { SearchBoard } from "./search-board";
@@ -104,9 +105,9 @@ export async function Analytics({
   const { groups, sources, readerDay } = await dashboardData();
   const decisions =
     await sql`select t.question,t.evaluation->'naver' evidence,t.evaluation->>'total' score,t.evaluation->>'accepted' accepted,
- p.published_at, (select sum(views) from audience_daily where target=p.id and day between (p.published_at at time zone 'Asia/Seoul')::date and (p.published_at at time zone 'Asia/Seoul')::date+29) views
+ p.published_at, (select sum(views) from audience_daily where target=p.id and day>=${readerDayStart} and day between (p.published_at at time zone 'Asia/Seoul')::date and (p.published_at at time zone 'Asia/Seoul')::date+29) views
  from topics t left join articles a on a.topic_id=t.id left join published p on p.id=a.id and not p.paid and p.published_at<=now()
- where t.evaluation ? 'naver' order by t.created desc limit 30`;
+ where t.created>=${topicStart} and t.evaluation ? 'naver' order by t.created desc limit 30`;
   const fresh = groups.filter(
     (g) =>
       g.enabled &&

@@ -1,3 +1,4 @@
+import {readerRequest} from "../../../../lib/traffic";
 import {
   enabled,
   memberCookie,
@@ -59,11 +60,8 @@ export async function POST(req: Request, { params }: Params) {
   const cookie = req.headers.get("cookie") || "";
   if (
     req.headers.get("sec-fetch-site") !== "same-origin" ||
-    /bot|crawler|spider|headless(?!chrome)|slurp|facebookexternalhit|preview|lighthouse|socialshare/i.test(
-      req.headers.get("user-agent") || "",
-    ) ||
-    /(^|;\s*)editor=/.test(cookie) ||
-    req.headers.has("purpose")
+    req.headers.get("x-reader-event")!=="1" ||
+    !(await readerRequest(req))
   )
     return empty();
   if ((await params).id !== "event") return empty();
@@ -93,8 +91,8 @@ export async function POST(req: Request, { params }: Params) {
       }
       const id = e.id;
       const [allowed] =
-        await t`select 1 where ${e.day}::date between (now() at time zone 'Asia/Seoul')::date-1 and (now() at time zone 'Asia/Seoul')::date and
-    (${general.includes(id)} or exists(select from published where id=${id} and published_at<=now()) or exists(select from editorial_collections where id=${id} and approved))`;
+        await t`select 1 where ${e.day}::date >= (select (coalesce(traffic_since,magazine_since) at time zone 'Asia/Seoul')::date from settings) and ${e.day}::date between (now() at time zone 'Asia/Seoul')::date-1 and (now() at time zone 'Asia/Seoul')::date and
+    (${general.includes(id)} or exists(select from published where id=${id} and not paid and published_at<=now()) or exists(select from editorial_collections where id=${id} and approved and not paid))`;
       if (!allowed) return;
       const g = e.event === "engagement" ? e : null;
       const src = e.event === "view" ? e.source : "";

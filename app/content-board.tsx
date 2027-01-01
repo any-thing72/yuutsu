@@ -1,3 +1,5 @@
+import { googleDayStart } from "../lib/traffic-period";
+import { googleReportStart } from "../lib/traffic-period";
 import { sql } from "../lib/db";
 import { pageId } from "../lib/visitor";
 import { contentSignals } from "../lib/content-metrics";
@@ -117,15 +119,17 @@ export async function ContentBoard({ q }: { q: Record<string, string> }) {
     "30초 이상",
     "진입 조회",
   ];
+  const [period]=await sql`select traffic_since,${googleDayStart}::text as ga_start from settings`
   const ready = gaSettings();
   const hints = await contentSignals();
   const [ga] =
-    await sql`select item->'windows' windows,day::text from analytics_snapshots cross join lateral jsonb_array_elements(payload) item where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and provider='ga4' and item->>'id'=${pageId(0)} order by day desc limit 1`;
+    await sql`select item->'windows' windows,day::text from analytics_snapshots cross join lateral jsonb_array_elements(payload) item where day >= ${googleReportStart} and provider='ga4' and item->>'id'=${pageId(0)} order by day desc limit 1`;
   const gaPeriod = q.period === "7" ? 7 : q.period === "90" ? 90 : 30;
   const aux = ga?.windows?.[gaPeriod]?.current;
   return (
     <section className="own-metrics">
       <h2>자체 방문 통계</h2>
+      {period.traffic_since && <p>독자 통계 시작 {period.traffic_since.toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})} (한국 시간) · GA4는 일 단위 보고서이므로 {period.ga_start} 방문부터 다음 날 수집합니다. 운영자와 제외 브라우저는 집계하지 않습니다.</p>}
       <form method="get" className="bar">
         {[7, 30, 90].map((n) => (
           <a key={n} href={"/admin/analytics?period=" + n}>
@@ -142,7 +146,7 @@ export async function ContentBoard({ q }: { q: Record<string, string> }) {
         <button>기간 적용</button>
       </form>
       <p>
-        {start} ~ {end} · 한국시간 · 직전 {length}일 대비 · 최대 1분 캐시
+        {start} ~ {end} · 한국시간 · 직전 {length}일 대비
       </p>
       <div className="metric-grid">
         {labels.map((name, i) => (
@@ -368,7 +372,7 @@ export async function ContentBoard({ q }: { q: Record<string, string> }) {
         GA4 ·{" "}
         {ready.reason ? "비활성 · " + ready.reason : "홈·소개 동의자만 측정"} ·
         동의한 표본에는 선택 편향이 있습니다. 자체 조회와 합산하지 않습니다.
-        기사별 GA4 자료는 이전 수집분만 표시될 수 있습니다. Search Console은
+        기사별 GA4 자료는 해당 기간에 수집된 경우에만 표시됩니다. Search Console은
         지연된 검색 실적입니다. 아래 비교 기간은 별도로 선택합니다.
       </p>
     </section>

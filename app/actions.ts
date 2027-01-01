@@ -1,5 +1,6 @@
 "use server";
 import {timesSchema} from "../lib/daily-edition";
+import {setBrowserExclusion} from "../lib/traffic";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -106,6 +107,9 @@ export async function act(f: FormData) {
       if (op === "logout") {
         (await cookies()).delete("editor");
         dest = "/admin";
+      } else if (op==="excludeBrowser"){
+        await setBrowserExclusion(field("exclude")==="1");
+        dest="/admin/settings";
       } else if (op === "resolve") {
         check(f.has("confirmed"), "실제 게시 여부를 확인하세요.");
         await reconcile(id, field("remoteId"));

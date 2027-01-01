@@ -763,8 +763,8 @@ async function execute(
             archive: archive.length ? archive : undefined,
             topic: stage >= 5 && stage <= 8 && topic
               ? { question: topic.question }
-              : stage === 3 && topic?.data?.improvedFrom
-              ? { ...topic, data: { ...topic.data, improvedFrom: undefined }, evaluation: null }
+              : stage === 3 && topic
+              ? { ...topic, data: { ...topic.data, interestPlans: undefined, improvedFrom: undefined }, evaluation: null }
               : topic,
             web,
             research: stage === 6 ? undefined : c.research,

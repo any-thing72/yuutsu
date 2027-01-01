@@ -1,5 +1,8 @@
 import {readerEdition,releaseTitle} from "../lib/editions"
 import { cookies } from "next/headers";
+import { excludedBrowser } from "../lib/traffic";
+import { gaSettings } from "../lib/ga-settings";
+import { Measurement, StopMeasurement } from "./measurement";
 import { pageId, sections } from "../lib/visitor";
 import { ResearchPlot } from "./research-plot";
 import { Privacy } from "./privacy";
@@ -208,14 +211,16 @@ export default async function Reader({
   const detail = page === "article";
   if (detail && !z.uuid().safeParse(id).success) notFound();
   // The public projection can start immediately for anonymous readers.
+  const editor=identify();
   const [uid, rows] = await Promise.all([
     member(),
     process.env.DATABASE_URL && page !== "about" && page !== "privacy"
-      ? identify().then((actor) =>
+      ? editor.then((actor) =>
           catalog(null, !!actor, detail ? id : undefined),
         )
       : [],
   ]);
+  const skipStats=process.env.VERCEL_ENV!=="production" || !!(await editor) || (await cookies()).has("editor") || (!!uid && uid===process.env.ADMIN_USER_ID) || await excludedBrowser() || "preview" in q || "draft" in q;
   const extra = ["account", "series"].includes(page);
   const all: Article[] = [
     ...rows
@@ -277,6 +282,8 @@ export default async function Reader({
   };
   return (
     <>
+      {skipStats && <StopMeasurement />}
+      {!skipStats && !gaSettings().reason && (!page || page==="about") && <Measurement />}
       <header>
         <div className="wrap mast">
           <Brand />
@@ -310,7 +317,7 @@ export default async function Reader({
       </header>
       <main
         className="wrap"
-        data-editor={(await cookies()).has("editor") ? "yes" : undefined}
+        data-editor={skipStats ? "yes" : undefined}
       >
         {!id && sections.includes(page || "") && (
           <Count id={pageId(sections.indexOf(page || ""))} />
@@ -466,7 +473,7 @@ export default async function Reader({
               {uid && !a.locked && (
                 <Reading id={a.id} resume={q.resume ? record?.pos || 0 : 0} />
               )}
-              <Count id={a.id} content />
+              {!a.locked && <Count id={a.id} content />}
 
               <h1>{a.title}</h1>
               <div className="dateline">

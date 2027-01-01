@@ -1,3 +1,4 @@
+import { googleReportStart } from "../lib/traffic-period";
 import { sql } from "../lib/db";
 import { dayAt, koreaDay } from "../lib/trend-metrics";
 import { ranked, type Report, type SearchItem } from "../lib/search-console";
@@ -31,7 +32,7 @@ export async function SearchBoard({ n }: { n: Period }) {
       </section>
     );
   const [ga] =
-    await sql`select payload,day::text from analytics_snapshots where day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and provider='ga4' order by day desc limit 1`;
+    await sql`select payload,day::text from analytics_snapshots where day >= ${googleReportStart} and provider='ga4' order by day desc limit 1`;
   const byId = new Map<string, Windows>(
     (ga?.payload ?? []).map((a: { id: string; windows: Windows }) => [
       a.id,

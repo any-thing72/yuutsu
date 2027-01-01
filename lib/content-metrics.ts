@@ -1,3 +1,4 @@
+import { readerDayStart } from "./traffic-period";
 import { sql } from "./db";
 import { pageId, pages, sources, type Source } from "./visitor";
 import { dayAt, koreaDay } from "./trend-metrics";
@@ -84,25 +85,22 @@ export function periodFor(q: Record<string, string>) {
   const length = 1 + (Date.parse(end) - Date.parse(start)) / 86400000;
   return { start, end, length, previous: dayAt(start, -length) };
 }
-const cache = new Map<string, { expires: number; data: Daily[] }>();
+
 export async function loadMetrics(start: string, end: string) {
-  const key = start + end;
-  const cached = cache.get(key);
-  if (cached && cached.expires > Date.now()) return cached.data;
+
   const data = await sql<
     Daily[]
   >`select a.*,a.day::text as date,coalesce(p.data->>'title',c.title,'') as title,
  coalesce(p.data->>'category',c.kind,'일반') as category,
  case when p.id is not null then '기사' when c.id is not null then '기획물' else '일반' end kind,
  (p.published_at at time zone 'Asia/Seoul')::date::text as published
- from audience_daily a left join published p on p.id=a.target left join editorial_collections c on c.id=a.target where a.day >= (select (magazine_since at time zone 'Asia/Seoul')::date from settings) and a.day between ${start} and ${end} order by a.day`;
+ from audience_daily a left join published p on p.id=a.target left join editorial_collections c on c.id=a.target where a.day >= ${readerDayStart} and a.day between ${start} and ${end} order by a.day`;
   for (const r of data) {
     for (const k of keys) r[k] = Number(r[k] || 0);
     const index = pages.findIndex((_, i) => pageId(i) === r.target);
     if (!r.title) r.title = pages[index] ?? "현재 비공개";
   }
-  if (cache.size >= 8) cache.delete(cache.keys().next().value!);
-  cache.set(key, { data, expires: Date.now() + 60000 });
+
   return data;
 }
 export async function contentSignals() {
@@ -132,7 +130,7 @@ export async function contentSignals() {
       if (!sustained.has(r.target)) sustained.set(r.target, new Set());
       sustained.get(r.target)!.add(r.date);
     }
-  const out = items.map((r) => {
+  const out = items.filter(r=>r.views>=20).map((r) => {
     const g = search.get(r.name),
       suggestions: string[] = [];
     const enough = r.timed >= 20 && r.measured >= 20;

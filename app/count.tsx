@@ -41,10 +41,10 @@ export function Count({
         });
         void fetch("/api/audience/event", {
           method: "POST",
-          credentials: personal ? "same-origin" : "omit",
+          credentials: "same-origin",
           keepalive: true,
           referrerPolicy: "no-referrer",
-          headers: { "Content-Type": "application/json" },
+          headers: { "X-Reader-Event":"1", "Content-Type": "application/json" },
           body,
         }).catch(() => {});
       };

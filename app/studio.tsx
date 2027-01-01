@@ -1,3 +1,4 @@
+import { readerDayStart } from "../lib/traffic-period";
 import {workNotes} from "../lib/releases"
 import {reviewStory} from "../lib/story-review";
 import { sql } from "../lib/db";
@@ -331,13 +332,13 @@ export async function Studio({
     );
   }
   if (tab === "overview") {
-    const [start] = await sql`select magazine_since from settings`;
+    const [start] = await sql`select coalesce(traffic_since,magazine_since) as magazine_since from settings`;
     const rows =
-      await sql`select p.id,p.data->>'category' category,p.data->>'title' title,e.title series,l.position,coalesce((select sum(views) from audience_daily where target=p.id),0) views,(select count(*) from comments where article=p.id and state='공개') replies from published p left join collection_articles l on l.article=p.id left join editorial_collections e on e.id=l.collection where not p.paid and published_at<=now() order by views desc`;
+      await sql`select p.id,p.data->>'category' category,p.data->>'title' title,e.title series,l.position,coalesce((select sum(views) from audience_daily where day>=${readerDayStart} and target=p.id),0) views,(select count(*) from comments where article=p.id and state='공개') replies from published p left join collection_articles l on l.article=p.id left join editorial_collections e on e.id=l.collection where not p.paid and published_at<=now() order by views desc`;
     return (
       <>
         <p>
-          전환 기준 {start.magazine_since.toISOString()} · 전체 원고{" "}
+          독자 통계 시작 {start.magazine_since.toISOString()} · 전체 원고{" "}
           {articles.length}편
         </p>
         {defaults.categories.map((k) => {
@@ -350,7 +351,7 @@ export async function Studio({
           );
         })}
         <h2>인기 시리즈</h2>
-        {(await sql`select e.id,e.title,coalesce(sum(d.views),0) views from editorial_collections e join collection_articles l on e.id=l.collection join published p on p.id=l.article left join audience_daily d on d.target=p.id where e.approved and not e.paid and not p.paid and p.published_at<=now() group by e.id order by views desc limit 10`).map(r=><p key={r.id}>{r.title} · 회차 합계 {r.views}회</p>)}
+        {(await sql`select e.id,e.title,coalesce(sum(d.views),0) views from editorial_collections e join collection_articles l on e.id=l.collection join published p on p.id=l.article left join audience_daily d on d.target=p.id and d.day>=${readerDayStart} where e.approved and not e.paid and not p.paid and p.published_at<=now() group by e.id having sum(d.views)>0 order by views desc limit 10`).map(r=><p key={r.id}>{r.title} · 회차 합계 {r.views}회</p>)}
         <h2>시리즈 · 회차별 조회와 댓글</h2>
         {rows.map((r, i) => (
           <p key={i}>

@@ -1,3 +1,4 @@
+import { StopMeasurement } from "./measurement";
 import {Studio,SourceDesk,Images} from "./studio";
 import { Analytics } from "./analytics";
 import { z } from "zod";
@@ -14,6 +15,7 @@ import { Manage, ReviewTools } from "./manage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql, local, settings } from "../lib/db";
+import { excludedBrowser } from "../lib/traffic";
 import { identify } from "../lib/auth";
 import { media, stages } from "../lib/model";
 import { act } from "./actions";
@@ -472,8 +474,16 @@ export default async function Desk({
     content = (
       <Review id={id} categories={cfg!.categories} />
     );
-  else if (tab === "settings")
-    content = (
+  else if (tab === "settings") {
+    const excluded=await excludedBrowser();
+    content = (<>
+      <form action={act} className="stack">
+        <Pending />
+        <input type="hidden" name="back" value="/admin/settings" />
+        <label><input type="checkbox" name="exclude" value="1" defaultChecked={excluded} /> 이 브라우저의 방문을 독자 통계에서 제외</label>
+        <p>로그아웃 후 제외 설정 · {excluded?"적용 중":"꺼짐"}<br />운영자 로그인 중에는 항상 제외합니다. 설정은 이 브라우저에 최대 1년간 유지되며 쿠키를 삭제하면 해제됩니다.</p>
+        <button name="op" value="excludeBrowser">브라우저 설정 저장</button>
+      </form>
       <SettingsForm>
         {Object.entries(names).map(([key, name]) => (
           <label key={key}>
@@ -493,9 +503,9 @@ export default async function Desk({
           <input type="checkbox" name="autoReleases" defaultChecked={cfg!.autoReleases} />{" "}
           출판사 공식 일정과 권수가 확인된 신간만 웹에 자동 공개 (월별 계획 포함)
         </label>
-      </SettingsForm>
+      </SettingsForm></>
     );
-  else if (tab === "sources") {
+  } else if (tab === "sources") {
     const provider = typeof q.provider==="string" ? q.provider : "";
     const rows =
       await sql`select s.id,s.title,s.doi,s.metadata,access,rights from sources s left join source_documents d on d.source_id=s.id where (${provider}::text='' or s.metadata->>'provider'=${provider}) order by s.acquired desc,s.id limit ${n}`;
@@ -749,6 +759,7 @@ export default async function Desk({
   } else notFound();
   return (
     <main className="wrap desk workspace">
+      <StopMeasurement />
       <DeskMenu key={tab}>
         <DeskLink href="/">{media}</DeskLink>
         {Object.entries({
