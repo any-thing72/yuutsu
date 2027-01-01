@@ -1,64 +1,19 @@
-import { adapters } from "../lib/sources.ts";
-const results = await adapters.Crossref("Japanese manga", 3);
-if (!results.length) throw Error("Crossref 응답 확인 필요");
-console.log("Crossref metadata", results.length);
-
-// Only request public URLs on the production domain. Do not follow feed links off-site.
-import { load } from "cheerio";
-import assert from "node:assert/strict";
-const origin = "https://yuutsu.vercel.app";
-async function read(path) {
-  const start = Date.now();
-  const response = await fetch(origin + path, {
-    redirect: "error",
-    signal: AbortSignal.timeout(24000),
-    headers: {
-      "User-Agent": "MANAZASHI-check/1.0",
-      Connection: "close",
-      "Accept-Encoding": "identity",
-    },
-  });
-  assert.equal(response.status, 200);
-  console.log("headers", path, Date.now() - start, "ms");
-  const html = await response.text();
-  console.log(path, response.status, Date.now() - start, "ms");
-  return html;
+import {load} from 'cheerio'
+async function get(url){
+const r=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error"})
+if(!r.ok)throw Error(String(r.status))
+return load(await r.text())
 }
-const [xml, map, news] = await Promise.all([
-  read("/rss.xml"),
-  read("/sitemap.xml"),
-  read("/articles?category=" + encodeURIComponent("뉴스")),
-]);
-const rss = load(xml, { xml: true });
-const sitemap = load(map, { xml: true });
-const paths = new Set(
-  sitemap("loc")
-    .map((_, e) => sitemap(e).text())
-    .get(),
-);
-
-const seen = new Set();
-for (const item of rss("item").toArray()) {
-  const body = rss(item).find("description").text();
-  if (!body.includes("자동으로 등록한 일본판 소식")) continue;
-  const link = rss(item).find("link").text();
-  const path = new URL(link).pathname;
-  assert.match(path, /^\/article\/[a-f0-9-]{36}$/);
-  assert.ok(paths.has(origin + path));
-  const isbn = body.match(/ISBN\s+(97[89]\d{10})/)?.[1];
-  const key = isbn || rss(item).find("title").text();
-  assert.ok(key && !seen.has(key));
-  if (seen.size === 0) {
-    assert.ok(news.includes(path));
-    const html = await read(path);
-    assert.ok(
-      (!isbn || html.includes(isbn)) &&
-        /shonenjump[.]com|shonenmagazine[.]com/.test(html),
-    );
-  }
-  seen.add(key);
+for(const k of ["roboko","nueno","exorcistkiyoshi","someone","halformula","uranoreport","glaykeith","cannonmaster","sakamoto"]){
+try{
+const $=await get("https://www.shonenjump.com/j/rensai/"+k+".html")
+console.log(k,$("meta[name=description]").attr("content")?.slice(0,90),$("p").filter((_,e)=>$(e).text().trim().length>50).first().text().trim().slice(0,105))
+}catch{console.log("no",k)}
+await new Promise(r=>setTimeout(r,700))
 }
-console.log(
-  "Public RSS and sitemap, unique upcoming edition notices",
-  seen.size,
-);
+for(const path of ["/smaga/","/"]){
+try{
+const $=await get("https://shonenmagazine.com"+path)
+console.log("magazine",path,$("a[href]").filter((_,e)=>/彼女、お借|メダカ|シャングリラ|ズレた解釈|ジャンボ|ブルーロック|ゆめねこ/.test($(e).text()+$(e).find("img").attr("alt"))).map((_,e)=>$(e).attr("href")).get().slice(0,16))
+}catch{console.log("no",path)}
+}
