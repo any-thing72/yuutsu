@@ -7,14 +7,27 @@ async function get(url) {
 }
 const clean=s=>s.replace(/\s+/g," ").trim()
 const pause=()=>new Promise(r=>setTimeout(r,850))
-const dw=await get("https://www.dwci.co.kr/front/event/noticeView?iIdx=120")
-const $=dw.$
-const row=$("*").filter((_,e)=>$(e).text().includes("겁쟁이 페달")).last()
-console.log("rows",row.prop("outerHTML")?.slice(0,220),row.parent().html()?.slice(0,370),row.parents().map((_,e)=>e.tagName+"."+$(e).attr("class")).get().slice(0,7),clean(row.parent().parent().text()).slice(-450))
-const s=await get("https://www.seoulmediacomics.com/")
-const a=s.$
-console.log("seoul",clean(a('body').text()).slice(0,340),[...new Set(a('a').map((_,e)=>clean(a(e).text()).slice(0,25)+" "+a(e).attr("href")).get())].slice(0,42))
-const hosts=["www.amusementkorea.co.kr","www.amusementkorea.com","www.somimedia.co.kr","www.somimedia.com","somimedia.com","www.akcommunication.co.kr","www.akbooks.co.kr","www.somymedia.co.kr","www.akcomics.com"]
-await Promise.all(hosts.map(async h=>{try{let robot=await get("https://"+h+"/robots.txt");if(robot.code===200&&/Disallow:\s*\/(\s|$)/i.test(robot.html))return
-if(h==="www.akcomics.com")await new Promise(r=>setTimeout(r,10100))
-const {url,$}=await get("https://"+h+"/");console.log(url,$("title").text().trim(),clean($("body").text()).slice(0,150))}catch{console.log("no",h)}}))
+import {chromium} from "playwright-core"
+async function haksan(){
+ const b=await chromium.launch({executablePath:process.env.CHROME,args:["--no-sandbox"]})
+ try{
+ const p=await b.newPage()
+ await p.route("**/*",r=>["image","font","media"].includes(r.request().resourceType())?r.abort():r.continue())
+ await p.goto("https://www.haksanpub.co.kr/ko/community/2101_swork/1296",{waitUntil:"domcontentloaded"})
+ const btn=p.getByText("작품 검색",{exact:true}).first()
+ console.log("search",await btn.evaluate(el=>el.parentElement.outerHTML.slice(0,400),undefined,{timeout:12000}))
+ await btn.click({timeout:5000})
+ await p.waitForTimeout(2100)
+ console.log("clicked",clean(await p.locator("body").innerText()).slice(-780))
+ }finally{await b.close()}
+}
+async function yes(){
+ for(const path of ["/Product/Search?domain=BOOK&query="+encodeURIComponent("소미미디어")+"&dispNo2=001001008&order=RECENT","/product/category/attentionnewproduct?categoryNumber=001001008","/Product/Search?domain=BOOK&query="+encodeURIComponent("구룡 제네릭 로맨스 12")]){
+ const {$,code,url}=await get("https://www.yes24.com"+path)
+ console.log("yes",code,url,clean($('title').text()).slice(0,38),$(".gd_name").slice(0,4).map((_,e)=>clean($(e).closest(".itemUnit").find(".info_pubGrp").text()).slice(0,90)+clean($(e).text()).slice(0,52)+" "+$(e).attr("href")).get())
+ console.log($("a").filter((_,e)=>/발매일순|최신순|출간일순|예약판매/.test(clean($(e).text()))).slice(0,5).map((_,e)=>$(e).prop("outerHTML").slice(0,180)).get())
+ if(path.includes("Search"))console.log(clean($(".gd_name").first().closest(".itemUnit").text()).slice(0,215))
+ await pause()
+ }
+}
+await Promise.allSettled([yes(),haksan()]).then(r=>console.log(r.map(x=>x.reason?.message?.slice(0,120))))
