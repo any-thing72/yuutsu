@@ -64,6 +64,7 @@ export const defaults = {
   weights: [30, 30, 20, 10, 10],
   threshold: 80,
   enabled: false,
+  autoReleases: false,
 };
 export const stages = [
   "자료 수집",

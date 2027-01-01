@@ -489,6 +489,10 @@ export default async function Desk({
           <input type="checkbox" name="enabled" defaultChecked={cfg!.enabled} />{" "}
           유료 AI 작업과 자동 수집 활성화
         </label>
+        <label>
+          <input type="checkbox" name="autoReleases" defaultChecked={cfg!.autoReleases} />{" "}
+          공식 일정과 권별 서지가 일치하는 신간만 웹에 자동 공개 (자동 수집 시)
+        </label>
       </SettingsForm>
     );
   else if (tab === "sources") {

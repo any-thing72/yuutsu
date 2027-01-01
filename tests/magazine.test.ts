@@ -120,22 +120,36 @@ test("panel diagram is registered and a revision replaces a snapshot only after 
   const { release } = await import("../lib/editor");
   const { block } = await import("../lib/model");
   const { illustration } = await import("../lib/visual");
-  const diagram = block.parse({type:"이미지",text:"/panel-paths.png"});
+  const diagram = block.parse({ type: "이미지", text: "/panel-paths.png" });
   assert.ok((await illustration(diagram.text)).length);
-  assert.equal(block.safeParse({...diagram,text:"/unregistered.png"}).success,false);
-  await sql.begin(async t => {
-    const [row] = await t`insert into articles(title,category,status,version) values('수정본','뉴스','검토 대기',2) returning id`;
-    await t`insert into article_blocks values(${row.id},0,${t.json(diagram)})`;
-    await t`insert into published(id,data) values(${row.id},'{"title":"공개본"}')`;
-    await assert.rejects(release(t,row.id,2));
-    assert.equal((await t`select data from published where id=${row.id}`)[0].data.title,"공개본");
-    await t`update articles set status='승인' where id=${row.id}`;
-    await t`insert into editorial_approvals(article_id,version,channel,actor) values(${row.id},2,'web','tester')`;
-    await t`insert into fact_checks(article_id,version,result) values(${row.id},2,'{"pass":true}')`;
-    await release(t,row.id,2);
-    assert.equal((await t`select data from published where id=${row.id}`)[0].data.title,"수정본");
-    throw Error("rollback fixture");
-  }).catch(e => {assert.equal(e.message,"rollback fixture")});
+  assert.equal(
+    block.safeParse({ ...diagram, text: "/unregistered.png" }).success,
+    false,
+  );
+  await sql
+    .begin(async (t) => {
+      const [row] =
+        await t`insert into articles(title,category,status,version) values('수정본','뉴스','검토 대기',2) returning id`;
+      await t`insert into article_blocks values(${row.id},0,${t.json(diagram)})`;
+      await t`insert into published(id,data) values(${row.id},'{"title":"공개본"}')`;
+      await assert.rejects(release(t, row.id, 2));
+      assert.equal(
+        (await t`select data from published where id=${row.id}`)[0].data.title,
+        "공개본",
+      );
+      await t`update articles set status='승인' where id=${row.id}`;
+      await t`insert into editorial_approvals(article_id,version,channel,actor) values(${row.id},2,'web','tester')`;
+      await t`insert into fact_checks(article_id,version,result) values(${row.id},2,'{"pass":true}')`;
+      await release(t, row.id, 2);
+      assert.equal(
+        (await t`select data from published where id=${row.id}`)[0].data.title,
+        "수정본",
+      );
+      throw Error("rollback fixture");
+    })
+    .catch((e) => {
+      assert.equal(e.message, "rollback fixture");
+    });
 });
 
 test("daily drafts preserve selected categories and restrict references at generation", async () => {
@@ -144,7 +158,14 @@ test("daily drafts preserve selected categories and restrict references at gener
   const categories = Object.keys(writers);
   const id = crypto.randomUUID();
   const schema = (stage: number, allowed: string[]) =>
-    (outputFormat(stage, { categories: allowed, sources: [id], sentences: [], passages: [] }) as any).schema.properties;
+    (
+      outputFormat(stage, {
+        categories: allowed,
+        sources: [id],
+        sentences: [],
+        passages: [],
+      }) as any
+    ).schema.properties;
   for (const [edition, expected] of [
     ["뉴스", ["뉴스"]],
     ["1분 만화학", ["비평 이론", "창작"]],
@@ -153,7 +174,10 @@ test("daily drafts preserve selected categories and restrict references at gener
     const allowed = editionCategories(edition, categories);
     assert.deepEqual(schema(2, allowed).category.enum, expected);
     for (const selected of allowed) {
-      for (const draft of [schema(5, [selected]), schema(6, [selected]).article.properties]) {
+      for (const draft of [
+        schema(5, [selected]),
+        schema(6, [selected]).article.properties,
+      ]) {
         assert.deepEqual(draft.category.enum, [selected]);
         assert.deepEqual(draft.refs.items.properties.id.enum, [id]);
       }
@@ -163,45 +187,101 @@ test("daily drafts preserve selected categories and restrict references at gener
 
 test("metadata-only collection stops before spending; old citations remain available for manual editing", async () => {
   const { step } = await import("../lib/pipeline");
-  const s = {id:await register({title:'서지',date:'',authors:'',provider:'서지',sourceUrl:'https://example.org/meta',rights:'test',note:''}) as string};
+  const s = {
+    id: (await register({
+      title: "서지",
+      date: "",
+      authors: "",
+      provider: "서지",
+      sourceUrl: "https://example.org/meta",
+      rights: "test",
+      note: "",
+    })) as string,
+  };
   const [job] = await sql`insert into pipeline_jobs(stage,until_stage,context)
-    values(1,8,${sql.json({ids:[s.id]})}) returning id`;
+    values(1,8,${sql.json({ ids: [s.id] })}) returning id`;
   let failed = false;
-  await step(() => {failed = true},job.id);
-  assert.equal(failed,false);
-  assert.equal((await sql`select status from pipeline_jobs where id=${job.id}`)[0].status,"근거 부족");
-  const id = await register({title:"지난 수상 발표",date:"2026-03-26",authors:"fixture",
-    provider:"공식 발표",sourceUrl:"https://example.org/past",rights:"test",note:"테스트용 수상 발표 기록"});
-  assert.ok(id && (await libraryIds(200,true)).includes(id));
-  const [article] = await sql`insert into articles(title,category,status) values('이전 버전','작품 발견','검토 대기') returning id`;
-  await sql`insert into article_versions(article_id,version,data) values(${article.id},1,${sql.json({refs:[{id}]})})`;
-  assert.ok(!(await libraryIds(200,true)).includes(id));
+  await step(() => {
+    failed = true;
+  }, job.id);
+  assert.equal(failed, false);
+  assert.equal(
+    (await sql`select status from pipeline_jobs where id=${job.id}`)[0].status,
+    "근거 부족",
+  );
+  const id = await register({
+    title: "지난 수상 발표",
+    date: "2026-03-26",
+    authors: "fixture",
+    provider: "공식 발표",
+    sourceUrl: "https://example.org/past",
+    rights: "test",
+    note: "테스트용 수상 발표 기록",
+  });
+  assert.ok(id && (await libraryIds(200, true)).includes(id));
+  const [article] =
+    await sql`insert into articles(title,category,status) values('이전 버전','작품 발견','검토 대기') returning id`;
+  await sql`insert into article_versions(article_id,version,data) values(${article.id},1,${sql.json({ refs: [{ id }] })})`;
+  assert.ok(!(await libraryIds(200, true)).includes(id));
   assert.ok((await libraryIds(200)).includes(id));
 });
 
-import {publishOfficial,covered} from "../lib/official-news"
-import {parseJump} from "../lib/manga-feeds"
-import {storeRecord} from "../lib/sources"
-import {dayAt,koreaDay} from "../lib/trend-metrics"
-test("calendar web-only issue is atomic, gated, and idempotent",async()=>{
- const date=dayAt(koreaDay(),3)
- const [y,m,d]=date.split("-")
- const label=y+"年"+m+"月"+d+"日("+"日月火水木金土"[new Date(date).getUTCDay()]+")発売"
- const [lead]=parseJump('<p>'+label+'</p><ul><li><article class="c-newInfoCard"><a class="c-newInfoCard__link" href="/j/rensai/_list/example/"><h3 class="c-newInfoCard__title">鵺の陰陽師【18】</h3><p class="c-newInfoCard__text">例作者</p></a></article></li></ul>')
- assert.ok(covered(lead,"『누에의 음양사』 18권"))
- const html='<article class="c-comicsCard">'+lead.title+' '+label+'予定 <a href="https://www.shueisha.co.jp/books/items/contents.html?isbn=978-4-08-885318-5">紙版</a></article>'
- const [{data}]=await sql`select data from settings`
- try{
- await storeRecord(lead,{kind:"공식 일정",seriesUrl:lead.release!.seriesUrl})
- await sql`update settings set data=data||'{"enabled":false}'::jsonb`
- assert.equal(await publishOfficial(lead,html),false)
- await sql`update settings set data=data||'{"enabled":true}'::jsonb`
- assert.equal(await publishOfficial(lead,html.replace("予定","延期")),false)
- assert.equal((await Promise.all([publishOfficial(lead,html),publishOfficial(lead,html)])).filter(Boolean).length,1)
- const rows=await sql`select j.channel from published p join publication_jobs j on j.article_id=p.id where p.data->>'title' like '%누에의 음양사%'`
- assert.deepEqual([...rows],[{channel:"web"}])
- }finally{
- await sql`delete from published where id in (select article_id from publication_jobs where result->>'isbn'='9784088853185')`
- await sql`update settings set data=${sql.json(data)}`
- }
-})
+import { publishOfficial, covered } from "../lib/official-news";
+import { parseJump } from "../lib/manga-feeds";
+import { storeRecord } from "../lib/sources";
+import { dayAt, koreaDay } from "../lib/trend-metrics";
+test("calendar web-only issue is atomic, gated, and idempotent", async () => {
+  const date = dayAt(koreaDay(), 3);
+  const [y, m, d] = date.split("-");
+  const label =
+    y +
+    "年" +
+    m +
+    "月" +
+    d +
+    "日(" +
+    "日月火水木金土"[new Date(date).getUTCDay()] +
+    ")発売";
+  const [lead] = parseJump(
+    "<p>" +
+      label +
+      '</p><ul><li><article class="c-newInfoCard"><a class="c-newInfoCard__link" href="/j/rensai/_list/example/"><h3 class="c-newInfoCard__title">鵺の陰陽師【18】</h3><p class="c-newInfoCard__text">例作者</p></a></article></li></ul>',
+  );
+  assert.ok(covered(lead, "『누에의 음양사』 18권"));
+  const html =
+    '<article class="c-comicsCard">' +
+    lead.title +
+    " " +
+    label +
+    '予定 <a href="https://www.shueisha.co.jp/books/items/contents.html?isbn=978-4-08-885318-5">紙版</a></article>';
+  const [{ data }] = await sql`select data from settings`;
+  try {
+    await storeRecord(lead, {
+      kind: "공식 일정",
+      seriesUrl: lead.release!.seriesUrl,
+    });
+    await sql`update settings set data=data||'{"enabled":false}'::jsonb`;
+    assert.equal(await publishOfficial(lead, html), false);
+    await sql`update settings set data=data||'{"enabled":true,"autoReleases":true}'::jsonb`;
+    assert.equal(
+      await publishOfficial(lead, html.replace("予定", "延期")),
+      false,
+    );
+    assert.equal(
+      (
+        await Promise.all([
+          publishOfficial(lead, html),
+          publishOfficial(lead, html),
+        ])
+      ).filter(Boolean).length,
+      1,
+    );
+    const rows =
+      await sql`select j.channel from published p join publication_jobs j on j.article_id=p.id where p.data->>'title' like '%누에의 음양사%'`;
+    assert.deepEqual([...rows], [{ channel: "web" }]);
+  } finally {
+    await sql`delete from published where id in (select article_id from publication_jobs where result->>'isbn'='9784088853185')`;
+    await sql`delete from editorial_approvals where actor='system:official_calendar'`;
+    await sql`update settings set data=${sql.json(data)}`;
+  }
+});

@@ -43,6 +43,7 @@ const config = z.object({
         w.reduce((a, b) => a + b) === 100,
     ),
   enabled: z.boolean(),
+  autoReleases: z.boolean(),
 });
 export async function persistSettings(channel: "desk" | "x", f: FormData) {
   const actor = await identify();
@@ -55,6 +56,7 @@ export async function persistSettings(channel: "desk" | "x", f: FormData) {
       const result = config.safeParse({
         ...Object.fromEntries(f),
         enabled: f.has("enabled"),
+        autoReleases: f.has("autoReleases"),
       });
       if (!result.success) {
         const hints: Record<string, string> = {
