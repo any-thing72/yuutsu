@@ -7,16 +7,18 @@ async function get(url) {
 }
 const clean=s=>s.replace(/\s+/g," ").trim()
 const pause=()=>new Promise(r=>setTimeout(r,850))
-for (const name of ["소미미디어","에이케이커뮤니케이션즈","서울미디어코믹스","학산문화사","대원씨아이"]){
+async function inspect(host,path="/"){
 try{
-const {$}=await get("https://www.yes24.com/Product/Search?domain=BOOK&query="+encodeURIComponent(name)+"&dispNo2=001001008&order=RECENT")
-const items=$(".gd_name").toArray().map(e=>$(e).closest(".itemUnit")).filter(x=>x.text().includes("예약판매"))
-console.log(name,"예약",items.length,items.slice(0,6).map(x=>clean(x.find(".gd_name").text())+" "+clean(x.find(".info_pub").text())+" "+x.find(".gd_name").attr("href")))
-if(name==="소미미디어"&&items.length){console.log("fields",items[0].find(".info_pubGrp").html()?.slice(0,500),items[0].find("*").filter((_,e)=>$(e).text().trim()==="예약판매").last().prop("outerHTML")?.slice(0,180),items[0].find(".gd_name").parent().html()?.slice(0,300))}
-}catch(e){console.log(e.name)}
-await pause()
+const r=await get("https://"+host+"/robots.txt")
+console.log(host,r.code,r.html.trim().startsWith("<")?"html":r.html.slice(0,260))
+if(r.code!==404&&(r.code!==200||/User-agent:\s*\*\s+Disallow:\s*\/(\s|$)/i.test(r.html)))return
+const {code,$,url}=await get("https://"+host+path)
+console.log(url,code,$("title").text().trim().slice(0,60),[...new Set($('a[href]').map((_,e)=>{const txt=clean($(e).text())+" "+$(e).attr("href");return /発売|新刊|予定|calendar|新着コミック/.test(txt)&&txt.length<120?txt:null}).get())].slice(0,10))
+}catch(e){console.log(host,e.name,e.cause?.code)}
 }
-const {$}=await get("https://www.yes24.com/product/goods/208180045")
-console.log("details",clean($(".gd_infoTop").text()).slice(0,250),clean($("#infoset_specific").text()).slice(0,440),clean($("#infoset_goodsCate").text()).slice(0,220))
-console.log("other",clean($("body").text()).match(/.{0,30}(2027년 01월 .{3}|원제|출간 예정|발매 예정|출판사 제공).{0,46}/g)?.slice(0,7))
-
+await Promise.all(["www.akitashoten.co.jp","www.hakusensha.co.jp","shogakukan-comic.jp","www.kadokawa.co.jp","magazine.jp.square-enix.com","www.shueisha.co.jp","www.kodansha.co.jp","bookclub.kodansha.co.jp","www.shogakukan.co.jp"].map(x=>inspect(x,x.startsWith('magazine.')?"/top/":"/")))
+for(const id of [295,293]){
+ const {$}=await get("https://www.amusementkorea.co.kr/bbs/board.php?bo_table=m04_03&wr_id="+id)
+ console.log("AK",id,clean($("#bo_v_con").text()).slice(0,500),$("#bo_v_con img").map((_,e)=>$(e).attr("src")).get().slice(0,3))
+ await pause()
+}
