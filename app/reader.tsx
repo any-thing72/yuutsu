@@ -7,7 +7,6 @@ import { ArticleLink } from "./article-link";
 import { ArticleFigure } from "./article-figure";
 import { Clip, NaverLink, Count } from "./clipboard";
 import { Library, Connections } from "./library";
-import { Suspense } from "react";
 import { z } from "zod";
 import { member, catalog, relatedCards } from "../lib/members";
 import { identify } from "../lib/auth";
@@ -265,6 +264,16 @@ export default async function Reader({
     a && uid
       ? await sql`select exists(select from bookmarks where user_id=${uid} and article=${a.id}) saved,(select position from reading_history where user_id=${uid} and article=${a.id}) pos`
       : [];
+  // Keep article reads sequential so a single detail request does not exhaust
+  // the serverless pool while streaming multiple independent subtrees.
+  const detailParts = a && {
+    press: await Press({id:a.id}),
+    works: await Works({id:a.id}),
+    episode: await Episode({id:a.id}),
+    connections: await Connections({id:a.id}),
+    related: await Related({article:a,items:all}),
+    comments: await Comments({article:a.id,uid,q}),
+  };
   return (
     <>
       <header>
@@ -466,7 +475,7 @@ export default async function Reader({
                   text={siteOrigin + "/article/" + a.id}
                 />
               </div>
-              <Press id={a.id} />
+              {detailParts?.press}
               {a.locked && <small>미리보기 · 전체 {a.minutes}분 읽기</small>}
               {a.cover && (
                 <img fetchPriority="high" src={a.cover} alt="편집 삽화" />
@@ -501,16 +510,12 @@ export default async function Reader({
                   ))}
                 </div>
               )}
-              <Suspense fallback={null}>
-                <Works id={a.id} />
-                <Episode id={a.id} />
-                <Connections id={a.id} />
-              </Suspense>
+              {detailParts?.works}
+              {detailParts?.episode}
+              {detailParts?.connections}
             </article>
-            <Suspense fallback={null}>
-              <Related article={a} items={all} />
-              <Comments article={a.id} uid={uid} q={q} />
-            </Suspense>
+            {detailParts?.related}
+            {detailParts?.comments}
           </>
         )}
         {page === "privacy" && <Privacy uid={uid} result={q.result} />}

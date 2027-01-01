@@ -291,6 +291,24 @@ test("calendar web-only issue is atomic, gated, and idempotent", async () => {
       await sql`select data from published where data->>'title' like '%作例%'`;
     assert.doesNotMatch(JSON.stringify(notice.data), /ISBN|null권|종이책/);
     assert.equal(notice.data.refs.length, 1);
+    const { recentArticles } = await import("../lib/public-articles");
+    const { workNotes } = await import("../lib/releases");
+    const readNote = async () =>
+      workNotes(
+        (await recentArticles()).find((r) => r.id === notice.data.id)!.data,
+      );
+    const [entity] =
+      await sql`insert into manga_entities(kind,name,official,facts) values ('작품','作例','https://example.org/book','{"공개용 작품 소개":"편집국 확인 소개","비고":"내부"}') returning id`;
+    assert.equal((await readNote()).length, 0);
+    await sql`update manga_entities set checked=current_date where id=${entity.id}`;
+    assert.deepEqual(await readNote(), [
+      {
+        name: "作例",
+        url: "https://example.org/book",
+        text: "편집국 확인 소개",
+      },
+    ]);
+    await sql`delete from manga_entities where id=${entity.id}`;
   } finally {
     await sql`delete from published where id in (select article_id from publication_jobs where result->>'mode'='official_calendar')`;
     await sql`delete from editorial_approvals where actor='system:official_calendar'`;
