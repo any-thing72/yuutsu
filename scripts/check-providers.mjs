@@ -1,13 +1,13 @@
-import {load} from 'cheerio'
-async function get(url){
-const r=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error"})
-if(!r.ok)throw Error(String(r.status))
-return load(await r.text())
+import {load} from "cheerio"
+for(const path of ["special_page/kanokari/","special_page/monaxmedaka/","special_page/shanfro/","special_page/bluelock/","info/entry/202610_zureboku_cp","pocket:robots.txt","pocket:title/03245/episode/441037","pocket:title/02758/episode/418285","pocket:red/content/402635"]){
+try{
+const target=path.startsWith("pocket:")?"https://pocket.shonenmagazine.com/"+path.slice(7):"https://shonenmagazine.com/"+path
+const r=await fetch(target,{signal:AbortSignal.timeout(8000)})
+if(!r.ok){console.log(r.status,path);if(path.endsWith("robots.txt"))break;continue}
+const html=await r.text()
+if(path.endsWith("robots.txt")){console.log(html.slice(0,280));if(/Disallow:\s*\/(?:\s|title|red|\*)/.test(html))break;continue}
+const $=load(html)
+console.log(r.url,$("meta[name=description]").attr("content")?.slice(0,160),$("p").filter((_,e)=>$(e).text().length>50).first().text().trim().slice(0,85))
+}catch{console.log("unavailable",path);if(path.endsWith("robots.txt"))break}
+await new Promise(r=>setTimeout(r,700))
 }
-const mag=await get("https://shonenmagazine.com/smaga/")
-for(const title of ["彼女、お借","メダカ","シャングリラ","ズレた解釈","ジャンボ","ブルーロック","ゆめねこ"]){
-const element=mag("main *").filter((_,e)=>mag(e).children().length===0&&mag(e).text().includes(title)).first()
-console.log(title,element.parent().parent().text().trim().replace(/\s+/g," ").slice(0,115),element.parents().filter((_,e)=>mag(e).find("a").length>0).first().find("a").map((_,e)=>mag(e).attr("href")).get().slice(0,2))
-}
-const post=await get("https://shonenmagazine.com/info/entry/202610_zureboku_cp")
-console.log("zure",post("p").filter((_,e)=>/高校生|恋愛|ラブコメ|同級生|あらすじ/.test(post(e).text())).slice(0,3).map((_,e)=>post(e).text().trim().slice(0,100)).get())
