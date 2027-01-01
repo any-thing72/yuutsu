@@ -7,22 +7,31 @@ async function get(url) {
 }
 const clean=s=>s.replace(/\s+/g," ").trim()
 const pause=()=>new Promise(r=>setTimeout(r,850))
-const page=await get("https://www.dwci.co.kr/front")
-const links=page.$('a[href*="noticeView"]').map((_,e)=>page.$(e).attr("href")).get()
-console.log('dwci',page.code,links.slice(0,4),page.$('a[href*="blog.naver"]').first().attr("href"))
-if(links[0]){
- const {url,$}=await get("https://www.dwci.co.kr"+links[0])
- $("script,style").remove()
- console.log(url,clean($("body").text()).slice(0,900),$("img").map((_,e)=>$(e).attr("src")).get().slice(-8))
- console.log("elements",$("p,td").filter((_,e)=>$(e).text().includes("날짜")).first().parent().html()?.slice(0,500))
+import {chromium} from "playwright-core"
+async function haksan(){
+ const b=await chromium.launch({executablePath:process.env.CHROME,args:["--no-sandbox"]})
+ try{
+ const p=await b.newPage()
+ await p.route("**/*",r=>["image","font","media"].includes(r.request().resourceType())?r.abort():r.continue())
+ await p.goto("https://www.haksanpub.co.kr/ko/community/2101_swork",{waitUntil:"domcontentloaded"})
+ const first=p.locator("main a[href*='2101_swork/']").first()
+ console.log("haksan",await first.getAttribute("href",{timeout:18000}))
+ await first.click()
+ await p.waitForTimeout(4500)
+ const $=load(await p.content())
+ console.log("haksan data",p.url(),clean(await p.locator("main").innerText()).slice(0,640),$("main img").map((_,e)=>$(e).attr("alt")+" "+$(e).attr("src")?.slice(0,155)).get().slice(-8),$("main table").first().html()?.slice(0,400))
+ }finally{await b.close()}
 }
-async function check(host){
- try{const b='https://'+host
- const robots=await get(b+'/robots.txt')
- console.log(host,robots.code,robots.html.slice(0,100))
- if(robots.code!==404&&(robots.code!==200||/Disallow:\s*\/(\s|$)/i.test(robots.html)))return
- const {$,url,code}=await get(b+'/')
- console.log(code,url,$("title").text().slice(0,55),$("a").map((_,e)=>{let s=clean($(e).text())+" "+$(e).attr("href");return /출간|발매|예정|신간|코믹스|blog.naver|일정/.test(s)?s.slice(0,115):null}).get().slice(0,7))
- }catch(e){console.log(host,e.cause?.code||e.name)}
+async function yes(){
+ const r=await get("https://www.yes24.com/robots.txt")
+ console.log("allowed",r.html.split("\n").filter(x=>/Search|Category|[Uu]ser-agent/.test(x)).slice(0,18))
+ const page=await get("https://www.yes24.com/Product/Category/Display/001001008")
+ const $=page.$
+ console.log("yes",page.code,$("title").text().trim(),[...new Set($("a").map((_,e)=>{const s=clean($(e).text())+" "+$(e).attr("href");return /예약판매|만화\/라이트노벨|새로 나온 상품|신상품|출간예정/.test(s)?s.slice(0,90):null}).get())].slice(0,13))
+ const bk=await get("https://www.bookculture.co.kr/product/detail.html?product_no=148276&cate_no=1&display_group=8")
+ console.log("book",bk.$("title").text().trim(),clean(bk.$(".xans-product-detail").text()).slice(0,380))
+ for(const u of ["https://blog.naver.com/robots.txt","https://www.aladin.co.kr/robots.txt"]){
+ const z=await get(u);console.log(u,z.html.slice(0,130),z.html.split(/User-agent: \*/i).at(-1).slice(0,300))
+ }
 }
-await Promise.all(['www.somymedia.com','somymedia.com','www.somymedia.co.kr','www.somymedia.kr','www.seoulmedia.co.kr','www.seoulmediacomics.com','www.smgcomics.com','www.smgcomics.co.kr','www.akcomics.co.kr','www.atex.co.kr','www.akbooks.co.kr','www.akplaza.co.kr','www.akcomics.com','www.anibooks.com','www.somy-media.com','www.somymedia.co.kr','www.somy.biz','www.somymedia.net','www.somymedia.com'].filter((x,i,a)=>a.indexOf(x)===i).map(check))
+await Promise.allSettled([yes(),haksan()]).then(r=>console.log(r.map(x=>x.reason?.message?.slice(0,120))))
