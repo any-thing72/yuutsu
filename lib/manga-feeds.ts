@@ -312,12 +312,14 @@ function magazineSchedule(html: string, today: string) {
       const volume = Number(number[2].normalize("NFKC"));
       const author = byline || "";
       const confirmed =
-        heading === title &&
+        (heading === title ||
+          (heading.startsWith(title) &&
+            /^～[^～]{1,90}～$/u.test(heading.slice(title.length).trim()))) &&
         volume > 0 &&
         author.length > 0 &&
         author.length <= 100 &&
         !/購入|試し読み|https?:|[<>]/.test(author) &&
-        !/延期|中止|変更|未定|特装版|限定版|小説|画集|ガイドブック/.test(
+        !/延期|中止|変更|未定|特装版|限定版|特別版|エキスパンションパス|小説|画集|ガイドブック/.test(
           clean($(book).text()),
         );
       if (result.has(sourceUrl)) conflict.add(sourceUrl);

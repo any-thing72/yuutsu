@@ -11,10 +11,15 @@ async function read(path) {
   const start = Date.now();
   const response = await fetch(origin + path, {
     redirect: "error",
-    signal: AbortSignal.timeout(90000),
-    headers: { "User-Agent": "MANAZASHI-check/1.0" },
+    signal: AbortSignal.timeout(24000),
+    headers: {
+      "User-Agent": "MANAZASHI-check/1.0",
+      Connection: "close",
+      "Accept-Encoding": "identity",
+    },
   });
   assert.equal(response.status, 200);
+  console.log("headers", path, Date.now() - start, "ms");
   const html = await response.text();
   console.log(path, response.status, Date.now() - start, "ms");
   return html;

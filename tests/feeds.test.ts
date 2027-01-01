@@ -106,6 +106,18 @@ test("publisher schedule must confirm the precise future standard edition twice"
     '発売 <div class="comic"><div class="title">' +
     title +
     '</div> <div class="creator">作者</div> 購入する</div></div></main>';
+  const sub = listing(undefined, "作例（２） ～副題～");
+  const [regular] = parseFeed(
+    kodansha,
+    sub + listing(undefined, "作例（２）エキスパンションパス"),
+    day,
+  );
+  assert.ok(confirmSchedule(regular, sub, day));
+  assert.equal(
+    parseFeed(kodansha, listing(undefined, "作例（２） 限定版"), day)[0]
+      .release,
+    undefined,
+  );
   const [item] = parseFeed(kodansha, listing(), day);
   assert.ok(confirmSchedule(item, listing(), day));
   assert.equal(confirmSchedule(item, listing(), "2027-01-15"), undefined);
