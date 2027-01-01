@@ -2,7 +2,7 @@ name: Manga source intake
 on:
   workflow_dispatch:
   schedule:
-    - cron: '41 */4 * * *'
+    - cron: '41 0 * * *'
   push:
     branches: [main]
     paths: ['lib/japanese-intros.ts', 'scripts/synopses.ts', 'scripts/intake.ts', 'lib/korean-schedules.ts', 'lib/publisher-calendars.ts', 'scripts/calendar-input.ts', 'lib/manga-feeds.ts', '.github/workflows/intake.yml']
@@ -26,11 +26,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --import tsx --test tests/feeds.test.ts
-      - run: CHROME="$(command -v google-chrome)" node --import tsx scripts/intake.ts
+      - if: github.event_name != 'push'
+        run: CHROME="$(command -v google-chrome)" node --import tsx scripts/intake.ts
         env:
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           AUTO_RELEASES: "1"
       - name: Prepare private Korean introductions from Japanese publisher metadata
+        if: github.event_name != 'push'
         run: node --import tsx scripts/synopses.ts
         env:
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
