@@ -3,26 +3,7 @@ import { release, save, snapshot } from "./editor";
 import { confirmSchedule, kodansha, jump, type Lead } from "./manga-feeds";
 import { koreaDay } from "./trend-metrics";
 
-// Domestic spellings verified against Korean editions. Do not invent a translated title.
-const editions = new Map([
-  ["彼女、お借りします", ["여친, 빌리겠습니다", "미야지마 레이지"]],
-  ["ブルーロック", ["블루록", "카네시로 무네유키 · 노무라 유스케"]],
-  [
-    "黒岩メダカに私の可愛いが通じない",
-    ["쿠로이와 메다카에게 내 귀여움이 통하지 않아", "쿠제 란"],
-  ],
-  [
-    "シャングリラ・フロンティア",
-    ["샹그릴라 프론티어", "카타리나 · 후지 료스케"],
-  ],
-  ["ゆめねこねくと", ["유메네커넥트", "사와다 코우"]],
-  ["ドリーム☆ジャンボ☆ガール", ["드림☆점보☆걸", "히로유키"]],
-  ["さむわんへるつ", ["썸원 헤르츠", "야마노 에이"]],
-  ["僕とロボコ", ["나와 로보코", "미야자키 슈헤이"]],
-  ["鵺の陰陽師", ["누에의 음양사", "가와에 고타"]],
-  ["悪祓士のキヨシくん", ["엑소시스트 키요시", "우스이 쇼이치"]],
-  ["SAKAMOTO DAYS", ["사카모토 데이즈", "스즈키 유우토"]],
-]);
+import { editions } from "./editions"
 export function covered(lead: Lead, text: string, local?: string) {
   if (!lead.release) return false;
   const { work, volume } = lead.release;

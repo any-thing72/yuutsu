@@ -1,3 +1,4 @@
+import {readerEdition} from "./editions"
 import { cache } from "react";
 import { z } from "zod";
 import { sql } from "./db";
@@ -24,7 +25,7 @@ export const articleForSearch = cache(async (id: string) => {
     select id, data, published_at from published
     where id = ${id} and ${publicArticle}`;
   if (!row) return;
-  const { title, category, cover, blocks, summary } = row.data;
+  const { title, category, cover, blocks, summary } = readerEdition(row.data);
   const text =
     summary?.trim() ||
     blocks
@@ -48,7 +49,8 @@ export const articleForSearch = cache(async (id: string) => {
 
 export async function recentArticles(): Promise<Publication[]> {
   if (!process.env.DATABASE_URL) return [];
-  return sql<Publication[]>`
+  const rows=await sql<Publication[]>`
     select id, data||jsonb_build_object('workNote',${publicNote}) as data, published_at from published p where ${publicArticle}
     order by published_at desc, id desc limit 50`;
+  return rows.map(r=>({...r,data:readerEdition(r.data)}))
 }

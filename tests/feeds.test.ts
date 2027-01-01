@@ -229,3 +229,75 @@ test("Japanese title lookup excludes ambiguous, unrelated and later volume copy"
     undefined,
   );
 });
+
+import { calendarLink } from "../lib/japanese-intros";
+import { readerEdition } from "../lib/editions";
+test("a volume's own preview works for a series missing from the serial index", () => {
+  const url = "https://pocket.shonenmagazine.com/title/02901/episode/420905";
+  const listing =
+    '<main><div class="term-set"><div class="comic"><div class="title">アイドラトリィ（７）</div><a href="' +
+    url +
+    '">試し読み</a></div></div></main>';
+  assert.equal(calendarLink("アイドラトリィ", listing), url);
+  assert.equal(calendarLink("アイドラ", listing), undefined);
+  assert.equal(
+    calendarLink(
+      "アイドラトリィ",
+      listing + listing.replace("420905", "999999"),
+    ),
+    undefined,
+  );
+  for (const label of [
+    "Lesson.1",
+    "#1",
+    "一番",
+    "1羽目",
+    "第1夜",
+    "1話",
+    "第11夜",
+    "Lesson.10",
+    "#12",
+  ]) {
+    const note = japaneseIntro(
+      "作例",
+      url,
+      '<meta name="description" content="【' +
+        label +
+        '】始まり / 小さな町で暮らす少年が、ある日出会った不思議な猫と一緒に旅に出る物語です。 / マガポケ | 少年マガジン公式無料漫画アプリ">',
+    );
+    assert.equal(!!note, !["第11夜", "Lesson.10", "#12"].includes(label));
+  }
+});
+test("all February series have an introduction, including works without Korean titles", () => {
+  for (const name of [
+    "よわよわ先生",
+    "黙示録の四騎士",
+    "真夜中ハートチューン",
+    "魔法使いの夜 ＷＩＴＣＨ ＯＮ ＴＨＥ ＨＯＬＹ ＮＩＧＨＴ",
+    "千仙戦記",
+    "ゼロとヒャク",
+    "スルガメテオ",
+    "カッコウの許嫁",
+    "ガチアクタ",
+    "灰仭巫覡",
+    "青のミブロー新選組編ー",
+    "アイドラトリィ",
+  ]) {
+    const a = {
+      category: "뉴스",
+      title: "『" + name + "』 1권, 일본에서 2월 17일 발매 예정",
+    };
+    assert.equal(workNotes(a).length, 1);
+  }
+  const data = readerEdition({
+    id: "a",
+    title: "『ゼロとヒャク』 5권, 일본에서 2월 17일 발매 예정",
+    category: "뉴스",
+    refs: [],
+    blocks: [
+      { type: "문단", text: "『ゼロとヒャク』 자동으로 등록한 일본판 소식" },
+    ],
+  });
+  assert.match(data.title, /제로와 햐쿠/);
+  assert.match(data.blocks[0].text, /ゼロとヒャク/);
+});

@@ -1,16 +1,131 @@
-import {load} from "cheerio"
-const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(String(r.status));return [load(new TextDecoder(/euc-kr/i.test(r.headers.get("content-type"))?"euc-kr":"utf8").decode(await r.arrayBuffer())),r.url]}
-const wait=()=>new Promise(r=>setTimeout(r,850))
-const [m]=await get("https://shonenmagazine.com/comics/smaga/")
-for(const title of ["アイドラトリィ","黙示録の四騎士"]){
-const el=m(".comic").filter((_,e)=>m(e).text().includes(title)).last()
-const links=el.find("a").map((_,e)=>m(e).attr("href")).get()
-console.log(title,links)
-for(const url of links.filter(h=>h.startsWith("https://pocket.shonenmagazine.com/"))){
-try{const [$,page]=await get(url);console.log(page,$("meta[name=description]").attr("content")?.slice(0,230))}catch{}
+import { adapters } from "../lib/sources.ts";
+const results = await adapters.Crossref("Japanese manga", 3);
+if (!results.length) throw Error("Crossref 응답 확인 필요");
+console.log("Crossref metadata", results.length);
+
+// Only request public URLs on the production domain. Do not follow feed links off-site.
+import { load } from "cheerio";
+import assert from "node:assert/strict";
+const origin = "https://yuutsu.vercel.app";
+async function read(path) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const start = Date.now();
+      const response = await fetch(origin + path, {
+        redirect: "error",
+        signal: AbortSignal.timeout(14000),
+      });
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      console.log(path, response.status, Date.now() - start, "ms");
+      return html;
+    } catch (error) {
+      console.warn(path, "attempt", attempt, error.name);
+      if (attempt === 3) throw error;
+    }
+  }
 }
+const xml = await read("/rss.xml");
+const map = await read("/sitemap.xml");
+const news = await read("/articles?category=" + encodeURIComponent("뉴스"));
+const rss = load(xml, { xml: true });
+const sitemap = load(map, { xml: true });
+const paths = new Set(
+  sitemap("loc")
+    .map((_, e) => sitemap(e).text())
+    .get(),
+);
+
+const route = "/articles?category=" + encodeURIComponent("뉴스");
+for (const [market, label] of [
+  ["jp", "일본 발매 예정"],
+  ["kr", "한국 발매 예정"],
+]) {
+  const page = load(await read(route + "&market=" + market));
+  assert.equal(page(".news-markets [aria-current=page]").text(), label);
+  console.log(label, page(".stories h3").length);
 }
-const [s]=await get("https://shonenmagazine.com/smaga/")
-console.log(s("main").text().trim().replace(/\s+/g," ").slice(170,630))
-const [search]=await get("https://shonenmagazine.com/search/?keyword="+encodeURIComponent("アイドラトリィ"))
-console.log(search("a").filter((_,e)=>search(e).text().includes("アイドラ")).map((_,e)=>search(e).attr("href")).get().slice(0,9))
+
+if (process.env.CHROME) {
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME,
+    args: ["--no-sandbox"],
+  });
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.route("**/*", (r) =>
+      new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
+    );
+    for (const market of ["jp", "kr"]) {
+      const res = await page.goto(origin + route + "&market=" + market, {
+        waitUntil: "domcontentloaded",
+        timeout: 25000,
+      });
+      assert.equal(res?.status(), 200);
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 840 });
+        const rows = await page
+          .locator(".news-markets a")
+          .evaluateAll((links) =>
+            links.map((l) => l.getBoundingClientRect().top),
+          );
+        assert.equal(rows.length, 3);
+        assert.equal(new Set(rows).size, 1);
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+      }
+      console.log(
+        market,
+        "320 / 390 / 1280 px",
+        await page.locator(".stories h3").count(),
+        "articles",
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+}
+const releases = rss("item")
+  .toArray()
+  .filter((item) =>
+    /일본에서 .*발매 예정/.test(rss(item).find("title").text()),
+  );
+const withNotes = releases.filter((item) =>
+  rss(item).find("description").text().includes("공식 작품 소개"),
+);
+console.log(
+  "Japanese releases with introductions",
+  withNotes.length,
+  "/",
+  releases.length,
+);
+const seen = new Set();
+for (const item of rss("item").toArray()) {
+  const body = rss(item).find("description").text();
+  if (!body.includes("자동으로 등록한 일본판 소식")) continue;
+  const link = rss(item).find("link").text();
+  const path = new URL(link).pathname;
+  assert.match(path, /^\/article\/[a-f0-9-]{36}$/);
+  assert.ok(paths.has(origin + path));
+  const isbn = body.match(/ISBN\s+(97[89]\d{10})/)?.[1];
+  const key = isbn || rss(item).find("title").text();
+  assert.ok(key && !seen.has(key));
+  if (seen.size === 0) {
+    assert.ok(news.includes(path));
+    const html = await read(path);
+    console.log("작품 소개", load(html)(".work-note p").length);
+    assert.ok(
+      (!isbn || html.includes(isbn)) &&
+        /shonenjump[.]com|shonenmagazine[.]com/.test(html),
+    );
+  }
+  seen.add(key);
+}
+console.log(
+  "Public RSS and sitemap, unique upcoming edition notices",
+  seen.size,
+);

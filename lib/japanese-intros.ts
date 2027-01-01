@@ -1,5 +1,5 @@
 import { load } from "cheerio";
-import { download, jump, kodansha } from "./manga-feeds";
+import { download, feeds, jump, kodansha } from "./manga-feeds";
 
 export const magazineIndex = "https://shonenmagazine.com/smaga/";
 const normalized = (text: string) =>
@@ -15,6 +15,25 @@ export function sourceAllowed(url: string) {
   return jumpPath.test(url) || pocketPath.test(url);
 }
 
+// The publisher sometimes removes a finished work from the serial index.
+export function calendarLink(work: string, html: string) {
+  const $ = load(html);
+  const links = new Set<string>();
+  for (const el of $("main .term-set .comic").toArray()) {
+    const book = $(el);
+    const name = book
+      .children(".title")
+      .text()
+      .trim()
+      .match(/^(.+?)（[０-９0-9]+）(?:\s+～[^～]+～)?$/u)?.[1];
+    if (!name || normalized(name) !== normalized(work)) continue;
+    for (const anchor of book.find("a[href]").toArray()) {
+      const url = $(anchor).attr("href")!;
+      if (pocketPath.test(url)) links.add(url);
+    }
+  }
+  if (links.size === 1) return [...links][0];
+}
 // Only links from the unique matching Japanese title in the official series index.
 export function magazineLink(work: string, index: string) {
   const $ = load(index);
@@ -54,10 +73,15 @@ export function japaneseIntro(work: string, url: string, html: string) {
     .trim();
   if (
     pocketPath.test(url) &&
-    !/^【第(?:1|１|一)(?![0-9０-９])[^】]*】/.test(raw)
+    !/^【(?:第1(?:話|夜|回|こねくと)|1話|1羽目|一番|#1|Lesson[.]1)】/i.test(
+      raw.normalize("NFKC"),
+    )
   )
     return;
-  const text = raw.replace(/^【[^】]+】[^/／]*[/／]\s*/, "").trim();
+  const text = raw
+    .replace(/^【[^】]+】[^/／]*[/／]\s*/, "")
+    .split(" / マガポケ")[0]
+    .trim();
   if (
     text.length < 35 ||
     !/[ぁ-んァ-ン]/.test(text) ||
@@ -74,13 +98,16 @@ export async function findIntro(
   work: string,
   seriesUrl: string,
   index: () => Promise<string>,
+  calendar: () => Promise<string> = () => download(feeds[kodansha]),
 ) {
   if (provider === jump && jumpPath.test(seriesUrl)) {
     const text = japaneseIntro(work, seriesUrl, await download(seriesUrl));
     if (text) return { url: seriesUrl, text };
   }
   if (provider !== kodansha) return;
-  let url = magazineLink(work, await index());
+  let url =
+    calendarLink(work, await calendar().catch(() => "")) ??
+    magazineLink(work, await index());
   if (!url) return;
   if (url.startsWith(pocket + "/red/")) {
     const response = await fetch(url, {

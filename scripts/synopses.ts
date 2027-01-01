@@ -1,6 +1,6 @@
 import { settings, sql } from "../lib/db";
 import { findIntro, magazineIndex } from "../lib/japanese-intros";
-import { download } from "../lib/manga-feeds";
+import { download, feeds, kodansha } from "../lib/manga-feeds";
 import { generateIntro } from "../lib/pipeline";
 import { publicNote } from "../lib/public-articles";
 import { workNotes } from "../lib/releases";
@@ -14,6 +14,7 @@ async function collect() {
  where p.published_at<=now() and not p.paid and s.metadata->>'intake'='공식 일정'
  and not coalesce((s.metadata->>'flagged')::boolean,false)
  order by p.published_at desc`;
+  let calendar: Promise<string> | undefined;
   let index: Promise<string> | undefined;
   let attempts = 0,
     ready = 0;
@@ -38,6 +39,7 @@ async function collect() {
         work,
         row.url,
         () => (index ??= download(magazineIndex)),
+        () => (calendar ??= download(feeds[kodansha])),
       );
       if (intro) {
         error = "소개 요약 보류 · API 설정, 사용 한도 또는 응답 확인";

@@ -1,3 +1,4 @@
+import { releaseTitle } from "./editions";
 export const markets = {
   all: "전체",
   jp: "일본 발매 예정",
@@ -29,7 +30,73 @@ const jump = (name: string, slug: string, text: string): Note => ({
   text,
   url: "https://www.shonenjump.com/j/rensai/_list/" + slug + "/",
 });
+const pocket = (name: string, path: string, text: string): Note => ({
+  name,
+  text,
+  url: "https://pocket.shonenmagazine.com/title/" + path,
+});
 const notes: Note[] = [
+  pocket(
+    "アイドラトリィ",
+    "02901/episode/420905",
+    "응원하던 아이돌 그룹이 해체되자 고등학생 준나는 낙담한다. 좋아하는 멤버가 100인 오디션에 도전한다는 소식을 들은 준나는 그를 우승시키려고 자신도 참가 신청을 한다.",
+  ),
+  pocket(
+    "よわよわ先生",
+    "01992/episode/361797",
+    "새 학기 담임은 기분을 거스르면 저주를 내린다는 소문이 도는 히와무라 선생님이다. 그런데 방과 후 아비쿠라가 우연히 마주친 선생님의 모습은 반 친구들이 겁내던 모습과 딴판이다.",
+  ),
+  pocket(
+    "묵시록의 4기사",
+    "01320/episode/316984",
+    "세상과 동떨어진 ‘신의 손가락’에서 할아버지와 단둘이 살아가는 퍼시벌. 낯선 기사가 찾아와 두 사람의 평온한 일상을 깨뜨리자 퍼시벌은 긴 모험길에 오른다.",
+  ),
+  pocket(
+    "한밤중 하트튠",
+    "02253/episode/384915",
+    "야마부키가 아는 라디오 진행자 ‘아폴로’의 단서는 목소리 하나뿐이다. 잠 못 들던 밤마다 자신을 위로해 준 그 사람을 찾아, 야마부키는 고등학교 방송부의 문을 두드린다.",
+  ),
+  pocket(
+    "魔法使いの夜 ＷＩＴＣＨ ＯＮ ＴＨＥ ＨＯＬＹ ＮＩＧＨＴ",
+    "03401/episode/446786",
+    "1980년대 후반, 언덕 위 저택에는 마녀 두 사람이 산다. 도시로 내려온 소년 시즈키 소주로가 아오자키 아오코와 쿠온지 아리스를 만나면서 세 사람의 일상이 얽힌다.",
+  ),
+  pocket(
+    "千仙戦記",
+    "03243/episode/439618",
+    "작은 나라가 정복당하고 한 소년이 포로로 잡힌다. 백성들을 정복자의 손에서 구해 내기 위해 소년은 인간의 힘을 뛰어넘는 ‘선인’이 되기로 한다.",
+  ),
+  pocket(
+    "제로와 햐쿠",
+    "02988/episode/427505",
+    "키도 힘도 부족한 고교 농구 선수 레이의 무기는 정확한 양손 슛이다. 남자 농구에서는 통하지 않는다는 말에 자신감을 잃어 갈 무렵, 미국에서 길거리 농구를 익힌 전학생 햐쿠를 만난다.",
+  ),
+  pocket(
+    "スルガメテオ",
+    "02753/episode/409337",
+    "배팅 센터에는 누구도 쳐 내지 못한 시속 160km의 직구가 있다. 공을 던지는 건 기계가 아니라 수줍음 많은 열다섯 살 소년이다. 그 소년과 작은 야구부의 열정 넘치는 주장이 만난다.",
+  ),
+  pocket(
+    "뻐꾸기 커플",
+    "01061/episode/304265",
+    "약혼자를 만나러 가던 에리카가 우연히 마주친 나기에게 남자 친구 행세를 부탁한다. 두 사람은 아기 때 서로 뒤바뀐 사이이자 양가가 정한 결혼 상대다.",
+  ),
+  pocket(
+    "GACHIAKUTA",
+    "01672/episode/337756",
+    "범죄자의 후손이라는 이유로 차별받는 빈민가에서 양아버지와 살아가는 소년 루도. 저지르지도 않은 죄를 뒤집어쓴 루도는 빈민가 사람들조차 두려워하는 ‘나락’으로 떨어진다.",
+  ),
+  pocket(
+    "회인무격",
+    "02556/episode/397163",
+    "재앙 ‘밤’이 찾아오면 소년들은 신의 힘을 빌리기 위해 춤을 춘다. 일본 시골 마을에 사는 소년 진이 ‘밤’ 때문에 고향을 잃은 영국 군인 가오와 만나며 이야기가 시작된다.",
+  ),
+  pocket(
+    "青のミブロー新選組編ー",
+    "01529/episode/329427",
+    "1863년 교토. 가족을 아끼는 소년 니오는 마을 사람들이 꺼리는 낭사 집단의 히지카타 도시조와 오키타 소지를 만난다. 훗날 신선조가 되는 이들을 소년의 눈으로 그린 시대극이다.",
+  ),
+
   {
     name: "여친, 빌리겠습니다",
     url: "https://shonenmagazine.com/special_page/kanokari/",
@@ -113,12 +180,14 @@ const notes: Note[] = [
   ),
 ];
 export function workNotes(article: {
-  workNote?:Note|null;
+  workNote?: Note | null;
   title: string;
   category: string;
   releaseMarket?: string | null;
 }) {
   if (marketFor(article) === "all") return [];
-  if(article.workNote && /^https:\/\//.test(article.workNote.url))return [article.workNote]
-  return notes.filter((n) => article.title.includes("『" + n.name + "』"));
+  if (article.workNote && /^https:\/\//.test(article.workNote.url))
+    return [article.workNote];
+  const title = releaseTitle(article.title);
+  return notes.filter((n) => title.includes("『" + n.name + "』"));
 }

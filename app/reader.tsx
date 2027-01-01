@@ -1,3 +1,4 @@
+import {readerEdition,releaseTitle} from "../lib/editions"
 import { cookies } from "next/headers";
 import { pageId, sections } from "../lib/visitor";
 import { ResearchPlot } from "./research-plot";
@@ -93,7 +94,7 @@ async function Related({
           .filter((r) => !r.paid)
           .map((r) => ({
             id: r.id,
-            title: r.title,
+            title: releaseTitle(r.title),
             category: r.category,
             paid: r.paid,
             locked: r.paid,
@@ -220,7 +221,7 @@ export default async function Reader({
     ...rows
       .filter((r) => !r.paid)
       .map((r) => ({
-        ...r.data,
+        ...readerEdition(r.data),
         date: r.published_at.toLocaleDateString("ko", {
           timeZone: "Asia/Seoul",
         }),

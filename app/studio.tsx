@@ -1,3 +1,4 @@
+import {workNotes} from "../lib/releases"
 import {reviewStory} from "../lib/story-review";
 import { sql } from "../lib/db";
 import { identify } from "../lib/auth";
@@ -187,7 +188,7 @@ export async function Images({ id }: { id: string }) {
   );
 }
 export async function SourceDesk() {
-  const stories = await sql`select id,input,output from agent_runs where input->>'kind'='jp_story' and status='검토 대기' order by created desc limit 50`
+  const stories = (await sql`select r.id,r.input,r.output,p.data from agent_runs r join published p on p.id::text=r.input->>'article' where r.input->>'kind'='jp_story' and r.status='검토 대기' order by r.created desc limit 50`).filter(r=>!workNotes(r.data).length)
   const health = await sql`select * from source_health order by provider`;
   const unchecked =
     await sql`select id,title,metadata from sources join source_documents on id=source_id where access='원문 접근 불가' order by sources.acquired desc limit 100`;
