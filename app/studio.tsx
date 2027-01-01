@@ -1,3 +1,4 @@
+import {reviewStory} from "../lib/story-review";
 import { sql } from "../lib/db";
 import { identify } from "../lib/auth";
 import { register, https } from "../lib/sources";
@@ -93,6 +94,10 @@ async function change(f: FormData) {
         case "이미지 제거":
           await t`delete from press_images where id=${id}`;
           break;
+        case "소개 승인":
+        case "소개 반려":
+          await reviewStory(t,z.uuid().parse(id),op==="소개 승인",g("story"))
+          break;
         case "근거":
           await t`update source_documents set sections=${t.json([{ heading: "편집자 확인 메모", text: z.string().min(8).max(1500).parse(g("note")) }])},access='일부 본문 확보',rights=${g("rights")} where source_id=${id} and access='원문 접근 불가'`;
           await t`update sources set metadata=metadata||'{"reviewed":true}' where id=${id}`;
@@ -182,11 +187,22 @@ export async function Images({ id }: { id: string }) {
   );
 }
 export async function SourceDesk() {
+  const stories = await sql`select id,input,output from agent_runs where input->>'kind'='jp_story' and status='검토 대기' order by created desc limit 50`
   const health = await sql`select * from source_health order by provider`;
   const unchecked =
     await sql`select id,title,metadata from sources join source_documents on id=source_id where access='원문 접근 불가' order by sources.acquired desc limit 100`;
   return (
     <section>
+      {stories.length>0&&<details>
+        <summary>일본어 자료로 작성한 작품 소개 · 검토 대기 {stories.length}건</summary>
+        <p>작품 원제와 설정을 확인하세요. 승인하면 같은 작품의 신간 기사와 RSS에 표시됩니다.</p>
+        {stories.map(r=><form key={r.id} className="stack" action={change}>
+          {hidden(r.id)}
+          <a href={r.output.url} target="_blank" rel="noreferrer">{r.input.work} · 일본어 공식 소개 ↗</a>
+          <textarea name="story" aria-label="한국어 작품 소개" defaultValue={r.output.summary} maxLength={200}/>
+          <div className="bar">{buttons("소개 승인","소개 반려")}</div>
+        </form>)}
+      </details>}
       <details>
       <summary>수집 상태 · 자료원 {health.length}곳 · 오류 {health.filter(h=>h.error).length}건</summary>
       <p>출판사 공식 일정에서 신간 발매일과 권수를 확인하면 웹에 자동 공개합니다. 뉴스 링크는 편집자가 확인 메모를 등록해야 집필에 쓸 수 있습니다.</p>

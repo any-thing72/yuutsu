@@ -189,3 +189,43 @@ test("confirmed works have short credited introductions and unrelated headlines 
     0,
   );
 });
+
+import {
+  magazineLink,
+  japaneseIntro,
+  sourceAllowed,
+} from "../lib/japanese-intros";
+test("Japanese title lookup excludes ambiguous, unrelated and later volume copy", () => {
+  const jumpUrl = "https://www.shonenjump.com/j/rensai/_list/example/";
+  const pocket = "https://pocket.shonenmagazine.com/title/01234/episode/123456";
+  const blurb =
+    "小さな町で暮らす少年が、ある日出会った不思議な猫と一緒に旅に出る物語です。";
+  const meta = (s: string) => '<meta name="description" content="' + s + '">';
+  const html =
+    meta(blurb) +
+    '<article class="c-comicsCard">作例【2】 最新巻の結末</article>';
+  assert.equal(japaneseIntro("作例", jumpUrl, html), blurb);
+  assert.equal(japaneseIntro("作例外伝", jumpUrl, html), undefined);
+  const index =
+    '<main><section><div>作例</div><a href="' +
+    pocket +
+    '">読む</a></section></main>';
+  assert.equal(magazineLink("作例", index), pocket);
+  assert.equal(
+    magazineLink("作例", index + index.replace("123456", "654321")),
+    undefined,
+  );
+  assert.equal(
+    magazineLink("作例", index.replace(".com/", ".com.other/")),
+    undefined,
+  );
+  assert.equal(sourceAllowed("https://example.org/"), false);
+  assert.equal(
+    japaneseIntro("作例", pocket, meta("【第1話】始まり / " + blurb)),
+    blurb,
+  );
+  assert.equal(
+    japaneseIntro("作例", pocket, meta("【第12話】秘密 / " + blurb)),
+    undefined,
+  );
+});

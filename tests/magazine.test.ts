@@ -315,3 +315,18 @@ test("calendar web-only issue is atomic, gated, and idempotent", async () => {
     await sql`update settings set data=${sql.json(data)}`;
   }
 });
+
+test("a Japanese original needs no Korean edition, but the summary needs editorial confirmation", async () => {
+  const { reviewStory } = await import("../lib/story-review");
+  const work = "作例未刊";
+  const url = "https://www.shonenjump.com/j/rensai/_list/example/";
+  const [run] =
+    await sql`insert into agent_runs(stage,input,output,status) values(5,${sql.json({ kind: "jp_story", work, name: work })},${sql.json({ url, summary: "아직 승인하지 않은 소개입니다." })},'검토 대기') returning id`;
+  const read = () =>
+    sql`select facts from manga_entities where original=${work}`;
+  assert.equal((await read()).length, 0);
+  const edited = "한 소년이 길에서 만난 고양이와 모험을 떠난다.";
+  await sql.begin((t) => reviewStory(t, run.id, true, edited));
+  assert.deepEqual((await read())[0].facts, { "공개용 작품 소개": edited });
+  await assert.rejects(sql.begin((t) => reviewStory(t, run.id, true, edited)));
+});

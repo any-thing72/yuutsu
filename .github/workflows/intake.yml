@@ -5,7 +5,7 @@ on:
     - cron: '41 */4 * * *'
   push:
     branches: [main]
-    paths: ['scripts/intake.ts', 'lib/manga-feeds.ts', '.github/workflows/intake.yml']
+    paths: ['lib/japanese-intros.ts', 'scripts/synopses.ts', 'scripts/intake.ts', 'lib/manga-feeds.ts', '.github/workflows/intake.yml']
 permissions:
   contents: read
 concurrency:
@@ -15,7 +15,7 @@ jobs:
   collect:
     if: github.repository == 'any-thing72/yuutsu' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,3 +30,12 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           AUTO_RELEASES: "1"
+      - name: Prepare private Korean introductions from Japanese publisher metadata
+        run: node --import tsx scripts/synopses.ts
+        env:
+          DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          MODEL_RATES: ${{ vars.MODEL_RATES }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - name: Verify Japanese title lookup without storing publisher descriptions
+        if: github.event_name == 'push'
+        run: node --import tsx scripts/check-intros.ts
