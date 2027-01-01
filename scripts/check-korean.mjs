@@ -8,15 +8,19 @@ async function get(url) {
 const clean=s=>s.replace(/\s+/g," ").trim()
 const pause=()=>new Promise(r=>setTimeout(r,850))
 const sites=["www.akitashoten.co.jp/books/upcoming","www.hakusensha.co.jp/shinkan/","shogakukan-comic.jp/release","www.kadokawa.co.jp/calendar/?target=&largeGenre=13","magazine.jp.square-enix.com/top/calendar/","www.shueisha.co.jp/books/newcomics/","www.kodansha.co.jp/comic/calendar/202701","www.amusementkorea.co.kr/bbs/board.php?bo_table=m04_03&wr_id=295"]
-await Promise.all([0,2,3,4,6].map(async i=>{
-const {url,$,html}=await get("https://"+sites[i]);$("script,style,svg").remove()
-const selector=['a[href^="/books/978"]','','a[href^="/book?isbn="]','a[href^="/product/0"],a[href^="/product/3"]','*','','a[href*="/comic/products/"]'][i]
-let a=$(selector).eq(2)
-if(i===4)a=$("*").filter((_,e)=>!$(e).children().length&&/2027\.1\.\d+/.test($(e).text())).eq(2)
-console.log("html"+i,html.length,$('title').text().trim().slice(0,42),a.parents().map((_,e)=>e.tagName+"."+$(e).attr("class")?.slice(0,35)+" "+clean($(e).prev().text()).slice(0,15)).get().slice(0,6),clean(a.parent().prop("outerHTML")||"").slice(0,700))
-if(i===3)console.log("kado",$('a[href*="/product/"]').map((_,e)=>$(e).attr('href')).get().slice(-6),clean($("body").text()).slice(-700,-230))
-if(i===4)console.log("sq",clean(a.parent().parent().html()||"").slice(0,530))
-if(i===0)console.log("aki",clean(a.parent().parent().html()).slice(0,355))
-if(i===2)console.log("sho",clean(a.parent().parent().html()).slice(0,370),$("a[href*=release]").map((_,e)=>$(e).attr("href")).get().slice(0,6))
-if(i===6)console.log("kod",clean(a.parent().parent().html()).slice(0,560))
+await Promise.all([0,3,7].map(async i=>{
+ const {url,$}=await get("https://"+sites[i]);$("script,svg,img,style").remove()
+ if(i===0){
+ const row=$('a[href^="/books/978"]').eq(2)
+ console.log("day",clean(row.parent().parent().html()).slice(0,900),clean(row.html()).slice(-500),$("button").map((_,e)=>clean($(e).text())).get().slice(0,15))
+ }
+ if(i===3){const row=$('.calendar-book-detail').eq(3);console.log("kado",clean(row.html()).slice(0,1200),clean(row.closest('.calendar-result-list').parent().prev().prop('outerHTML')||"").slice(0,270))}
+ if(i===7){
+ const q=await get("https://www.amusementkorea.co.kr/bbs/board.php?bo_table=m04_03")
+ console.log("ak",q.$("a[href*=wr_id]").map((_,e)=>clean(q.$(e).text()).slice(0,38)+" "+q.$(e).attr("href")).get().slice(0,6))
+ }
 }))
+const { $ }=await get("https://www.dwci.co.kr/front/event/noticeView?iIdx=120")
+$(".view-contents br").replaceWith("\n")
+console.log("dw", $(".view-contents").text().split("\n").map(clean).filter(x=>/가치|공주|블루|데이즈|소방|누에|도쿄|하트|드림|뻐꾸기|허니|엑소|로보코|카구|킹덤|피스|가족|스파이|주술|하이큐|사랑|프론티어|학원|마법|진격|귀멸|샤먼|묵시록/.test(x)).slice(0,35))
+
