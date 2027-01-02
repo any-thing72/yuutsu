@@ -29,7 +29,10 @@ async function review() {
         const [s] =
           await sql`select last_run>now()-coalesce((data->>'hours')::int,24)*interval '1 hour'
           and (coalesce((data->>'hours')::int,24)<>24 or last_run>=date_trunc('day',now(),'Asia/Seoul')) collected from settings`;
-        if (s.collected && !(await libraryIds(1, true)).length) break;
+        if (s.collected && !(await libraryIds(1, true)).length) {
+          console.log("제작 보류 · 집필 가능한 미사용 자료 없음")
+          break;
+        }
         if (!(await queueEdition())) break;
         continue;
       }

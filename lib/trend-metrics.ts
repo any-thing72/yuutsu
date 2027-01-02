@@ -8,6 +8,14 @@ const round = (x: number) => Math.round(x * 1000) / 1000;
 
 // Missing observations are unknown. Never splice ratios from separate requests.
 export function analyse(points: Point[], reference: Point[], end: string) {
+  // The requested last day may not yet be available. Use the common
+  // reference from this response, never a different end for a sparse term.
+  const asOf = reference.reduce<string | null>(
+    (last, p) =>
+      p.period <= end && (!last || p.period > last) ? p.period : last,
+    null,
+  );
+  end = asOf ?? end;
   const data = new Map(points.map((p) => [p.period, p.ratio]));
   const anchor = new Map(reference.map((p) => [p.period, p.ratio]));
   function values(n: number, offset = 0, series = data) {
@@ -24,14 +32,19 @@ export function analyse(points: Point[], reference: Point[], end: string) {
       b = values(n, n),
       ref = values(n, 0, anchor),
       priorRef = values(n, n, anchor);
+    const observed = Array.from({ length: n }, (_, i) => dayAt(end, -i)).filter(
+      (date) => data.has(date),
+    ).length;
     if (!a)
       return {
+        observed,
         index: null,
         change: null,
         relative: null,
         previousRelative: null,
       };
     return {
+      observed,
       index: round(mean(a)),
       change: b && mean(b) > 0 ? round(100 * (mean(a) / mean(b) - 1)) : null,
       previousRelative:
@@ -74,6 +87,6 @@ export function analyse(points: Point[], reference: Point[], end: string) {
         ),
       )
     : null;
-  return { week, month, quarter, spike, sustained, seasonal };
+  return { asOf, week, month, quarter, spike, sustained, seasonal };
 }
 export type Metrics = ReturnType<typeof analyse>;

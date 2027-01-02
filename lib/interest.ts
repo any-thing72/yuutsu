@@ -168,6 +168,7 @@ export function interest(
     )
     .slice(0, 3);
   return {
+    collected: active.some(g=>!!g.metrics),
     period: n,
     latest,
     readerDay,

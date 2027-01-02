@@ -2,7 +2,13 @@ import { topicStart } from "./traffic-period";
 import { interest, periods, emptyWindows } from "./interest";
 import { sql } from "./db";
 import { context, audience, matches, type Group } from "./trend-candidates";
-import { koreaDay, dayAt, type Metrics, type Point } from "./trend-metrics";
+import {
+  analyse,
+  koreaDay,
+  dayAt,
+  type Metrics,
+  type Point,
+} from "./trend-metrics";
 import { refreshTrends } from "./naver-trends";
 
 type Row = Group & {
@@ -12,13 +18,47 @@ type Row = Group & {
   call_id: string;
 };
 export async function dashboardData(withChart = true) {
-  const [groups, ctx] = await Promise.all([
-    sql<Row[]>`select g.*,s.day,s.metrics,s.call_id,
- case when ${withChart} then (select jsonb_agg(item order by item->>'period')
- from jsonb_array_elements(s.points) item where item->>'period'>=to_char(s.day-90,'YYYY-MM-DD')) end points
- from trend_groups g left join lateral(select * from trend_series where revision=g.revision order by day desc limit 1)s on true order by g.created,g.name`,
-    context(),
-  ]);
+  const rows = await sql<
+    (Row & { reference: Point[] | null })[]
+  >`select g.*,s.day,s.metrics,s.call_id,
+    case when not (s.metrics ? 'asOf') then c.reference_points end as reference,
+    case when not (s.metrics ? 'asOf') then s.points
+         when ${withChart} then (select jsonb_agg(item order by item->>'period')
+           from jsonb_array_elements(s.points) item
+           where item->>'period'>=to_char((s.metrics->>'asOf')::date-89,'YYYY-MM-DD')) end points
+    from trend_groups g left join lateral(select * from trend_series where revision=g.revision order by day desc limit 1)s on true
+    left join trend_calls c on c.id=s.call_id order by g.created,g.name`;
+  const groups = rows.map(({ reference, ...g }) => {
+    // Recompute legacy snapshots from their own stored response, without API calls.
+    const metrics =
+      g.day && g.metrics && !("asOf" in g.metrics)
+        ? analyse(
+            g.points ?? [],
+            reference ?? [],
+            dayAt(g.day.toISOString().slice(0, 10), -1),
+          )
+        : g.metrics;
+    const end = metrics?.asOf;
+    // Interest and aggregateDays both use the exclusive upper boundary.
+    const day = end ? new Date(dayAt(end, 1)) : null;
+    const start = end && dayAt(end, -89);
+    const points =
+      withChart && start && end
+        ? (g.points ?? []).filter((p) => p.period >= start && p.period <= end)
+        : [];
+    return { ...g, metrics, day, points, collected: g.day };
+  });
+  const today = koreaDay();
+  const aligned = groups
+    .flatMap((g) =>
+      g.enabled && g.day && g.metrics?.week.relative != null
+        ? [g.day.toISOString().slice(0, 10)]
+        : [],
+    )
+    .filter((d) => d >= dayAt(today, -2) && d <= today)
+    .sort()
+    .at(-1);
+  const ctx = await context(aligned ?? today);
   return {
     sources: ctx.snapshots,
     readerDay: ctx.readerDay,

@@ -21,6 +21,7 @@ type Context = {
   editionDay?:string;
   retries?: Record<string, number>;
   factRepair?: boolean;
+  retryHint?: string;
   library?: boolean;
   replacement?: string;
   rejectedQuestion?: string;
@@ -897,7 +898,7 @@ async function execute(
     : "");
 
   const writing=category&&writers[category]?category+" "+writers[category]:JSON.stringify(writers)
-  const extra = (stage===5||stage===6?" 유형별 지침 "+writing:"")+(todayArticles?(" 한국 기준일 "+koreaDay()+" "+editionGuide):"") + (stage===6&&c.factRepair?" 검증 오류 수정":"") + (compareInterests ?
+  const extra = (c.retryHint||"")+(stage===8?" 창작 예시와 실제 관찰을 구별하고, 예시는 그 방법을 설명하는 근거 구절과 연결한다. 원문이 입증하지 않는 일반화는 통과시키지 않는다. 하나의 문장에 서로 다른 문헌의 사실이 있으면 동일한 S 번호를 각 P 번호와 별도로 연결한다.":"")+(stage===5||stage===6?" 유형별 지침 "+writing:"")+(todayArticles?(" 한국 기준일 "+koreaDay()+" "+editionGuide):"") + (stage===6&&c.factRepair?" 검증 오류 수정":"") + (compareInterests ?
     " audienceComparison은 비교 가능한 기간별 등록 그룹 내 순위다. readers는 자체 조회와 활성 시간 기반, change 양수는 순위 상승이다. interestPlans에 주어진 각 days마다 차이를 해석한 analysis, 신규 독자용 acquisition, 기존 독자용 retention 질문을 각각 한 문장으로 적는다. 미발행은 무관심으로 해석하지 않는다. previousAudiencePlan은 이전 기획 자료다. 현재 수요와 연구에 맞는 후속 질문을 고려하고 이미 다룬 답은 반복하지 않는다. 논문이 뒷받침하는 기획을 이번 질문 선정에 반영하되 수요를 인과 근거로 쓰지 않는다."
     : "") + (readerTerms
     ? " readerTerms에는 질문에 나온 핵심 주제어를 첫 항목으로, 같은 뜻의 일상 검색어를 이어서 최대 5개 제안한다. 한글과 공백만 사용하고 개인명, 기관명, 개인정보는 제외한다. 적합한 용어가 없으면 빈 배열을 쓴다."
@@ -1226,6 +1227,7 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
       const [active] = await t`select id from pipeline_jobs where id=${job.id} and status='실행 중' for update`;
       check(active, "이미 종료된 작업입니다.");
       const stop = await result.apply?.(t);
+      delete c.retryHint;
       const rediscover = retryTopic(job.stage, job.until_stage, stop, c);
       const redirect = rediscover ? 2
         : stop === "품질 편집 요청" ? 15
@@ -1253,9 +1255,14 @@ function retryable(stage: number, e: unknown) {
     return e.code !== "insufficient_quota" && !!e.status &&
       ([408, 409, 429].includes(e.status) || e.status >= 500);
   if (/비용 한도|단가|한도 도달|자동화가 꺼져|API_KEY|insufficient_quota/.test(failure(e))) return false;
-  return /워커 중단|AI JSON|AI 응답 미완료|후보가 없습니다|공감형 후보 부족|참고문헌 중복 또는 미확인 출처|출처에 없는 식별자|시각 자료 (수치|위치|출처|형식)|수치가 달라|fetch failed|timeout|ECONNRESET|응답 시간 초과|\b(429|5\d\d)\b/i.test(failure(e));
+  return /워커 중단|AI JSON|AI 응답 미완료|후보가 없습니다|공감형 후보 부족|선정 분류와 집필 분류 불일치|참고문헌 중복 또는 미확인 출처|출처에 없는 식별자|시각 자료 (수치|위치|출처|형식)|수치가 달라|fetch failed|timeout|ECONNRESET|응답 시간 초과|\b(429|5\d\d)\b/i.test(failure(e));
 }
 
+export function writingRetry(error:string) {
+  if (error.includes("분류")) return " 직전 원고가 선정 분류와 달랐다. 지정된 분류를 그대로 사용하고 그 분류의 편집 관점으로 내용을 다시 써라."
+  if (/참고문헌|출처에 없는/.test(error)) return " 직전 원고의 참고문헌 검증 실패. docs에 있는 근거가 확인된 UUID만 사용한다. 같은 문헌의 여러 위치는 location에 묶고 문헌별 하나만 남긴다."
+  return " 직전 응답이 완성되지 않았다. 필수 항목을 모두 채우고 핵심 주장과 근거 중심으로 간결하게 작성한다."
+}
 // Read the last committed context, never the partially mutated in-memory draft.
 async function recover(t: Tx, id: string, e: unknown) {
   const [job] = await t`select * from pipeline_jobs where id=${id} and status='실행 중' for update`;
@@ -1267,6 +1274,9 @@ async function recover(t: Tx, id: string, e: unknown) {
     Object.values(retries).reduce((sum, x) => sum + x, 0) < 6;
   if (again) c.retries = { ...retries, [job.stage]: n + 1 };
   const error = failure(e);
+  if (again && (job.stage===5||job.stage===6)) {
+    c.retryHint=writingRetry(error)
+  }
   await t`update agent_runs set status=${again ? "재시도" : "실패"},error=${error}
     where job_id=${id} and status='실행 중'`;
   await t`update pipeline_jobs set status=${again ? "대기" : "실패"},

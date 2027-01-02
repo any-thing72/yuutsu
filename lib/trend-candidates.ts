@@ -51,7 +51,7 @@ type Gsc = {
   impressions: number;
   position?: number;
 };
-export async function context() {
+export async function context(today = koreaDay()) {
   const snapshots =
     await sql`select distinct on(provider) * from analytics_snapshots where day >= case when provider='ga4' then ${googleReportStart} else (select (magazine_since at time zone 'Asia/Seoul')::date from settings) end and day>=${dayAt(koreaDay(), -7)} and not (payload->0 ? 'error') is true order by provider,day desc`;
   const ga: Ga[] = snapshots.find((x) => x.provider === "ga4")?.payload ?? [];
@@ -68,7 +68,6 @@ export async function context() {
             : [],
         )
     : payload;
-  const today = koreaDay();
   const days =
     await sql`select a.target id,a.day::text as date,a.views,a.active_seconds from audience_daily a join published p on p.id=a.target where not p.paid and p.published_at<=now() and a.day>=${readerDayStart} and (a.views>0 or a.clicks>0 or a.outbound>0 or a.timed>0 or a.measured>0 or a.active_seconds>0) and a.day between ${dayAt(today, -180)} and ${dayAt(today, -1)}`;
   const own = new Map(

@@ -31,6 +31,13 @@ test("same-window normalization, missing days, seasonal repetition and spikes", 
   assert.equal(analyse(points, [], end).month.relative, null);
   assert.equal(analyse(points, series(0), end).week.relative, null);
   assert.equal(analyse(points.slice(1), ref, end).week.index, null);
+  const delayed=analyse(points.slice(1),ref.slice(1),end)
+  assert.equal(delayed.asOf,dayAt(end,-1))
+  assert.equal(delayed.month.relative,0.5)
+  const sparse=analyse(points.slice(2),ref.slice(1),end)
+  assert.equal(sparse.asOf,dayAt(end,-1))
+  assert.equal(sparse.month.relative,null)
+  assert.equal(sparse.month.observed,29)
   assert.equal(m.sustained, 1);
   points[0].ratio = 100;
   assert.equal(analyse(points, ref, end).spike, true);
@@ -110,6 +117,24 @@ test("Hub contract, server credentials, retry budget, cache and evidence", async
       crypto.randomUUID(),
     );
     assert.ok(t?.entries[0].research);
+    // Simulate stored rows from before asOf existed, with no data on the requested last day.
+    const late=dayAt(end,-1)
+    const {interest}=await import("../lib/interest")
+    await sql`update trend_calls set reference_points=reference_points - (jsonb_array_length(reference_points)-1) where state='완료'`
+    await sql`update trend_series set metrics=metrics-'asOf', points=points - (jsonb_array_length(points)-1)`
+    const shifted=await dashboardData()
+    for(const period of [7,30,90] as const){
+      const board=interest(shifted.groups,period,day,shifted.readerDay)
+      assert.equal(board.latest,end)
+      assert.equal(board.naver.length,5)
+    }
+    assert.equal(shifted.groups.find(g=>g.metrics)!.points.length,90)
+    const delayed=await trendInput(3,"서사학은 왜 생길까?",["서사이론"],crypto.randomUUID())
+    assert.equal(delayed?.entries[0].asOf,late)
+    assert.equal(calls.length,3)
+    await sql`update trend_calls set reference_points=${sql.json(series(40).reverse())} where state='완료'`
+    await sql`update trend_series set points=${sql.json(series(20).reverse())}`
+
     const raw = {
       ratings: [1, 1, 1, 1, 1],
       reason: "검증",

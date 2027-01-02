@@ -264,7 +264,7 @@ export async function Analytics({
             {g.enabled && m && g.day ? (
               <>
                 <p>
-                  {fresh.includes(g) ? "" : "이전 자료 · 평가 제외"}{" "}
+                  {m.asOf}까지 · {fresh.includes(g) ? "" : "이전 자료 · 평가 제외"}{" "}
                   {m.spike ? "단기 급등" : " "} · 지속률{" "}
                   {m.sustained === null
                     ? "—"
@@ -282,14 +282,14 @@ export async function Analytics({
                 />
                 {[m.week, m.month, m.quarter].map((w, i) => (
                   <p key={i}>
-                    {[7, 30, 90][i]}일 평균 {w.index ?? "—"} · 직전 동기간 대비{" "}
+                    {[7, 30, 90][i]}일 평균 {w.index ?? "—"}{w.relative===null && " (비교 자료 부족 · "+w.observed+"일 관측)"} · 직전 동기간 대비{" "}
                     {w.change === null ? "—" : w.change + "%"} · 기준어 대비{" "}
                     {w.relative === null ? "—" : w.relative + "배"}
                   </p>
                 ))}
               </>
             ) : g.enabled ? (
-              <p>수집 대기</p>
+              <p>{g.collected ? "수집 완료 · 기준어 자료 부족" : "첫 수집 대기"}</p>
             ) : null}
             <p>
               관련 기사 {a.articles}편 · 30일 자체 조회 {a.views} · GA4 조회{" "}

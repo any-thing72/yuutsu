@@ -17,7 +17,7 @@ function Ranking({ board, side }: { board: Board; side: "naver" | "readers" }) {
       <small>
         {date
           ? dayAt(date, -board.period) + " ~ " + dayAt(date, -1)
-          : "수집 대기"}{" "}
+          : search ? (board.collected ? "수집 완료 · 비교 자료 부족" : "첫 수집 대기") : "독자 방문 자료 대기"}{" "}
         · {search ? "기준어 대비 배수" : "자체 조회와 활성 시간"}
       </small>
       {!list.length && (
@@ -113,7 +113,7 @@ export async function InterestBoard({ board }: { board: Board }) {
       </div>
       <p>
         <small>
-          활성 그룹 내 순위입니다. ▲는 직전 {board.period}일보다 상승, ▼는 하락,
+          네이버는 기준어의 최신 제공일까지 일별 값이 모두 있는 그룹만 비교합니다. 빠진 날짜는 0으로 간주하지 않습니다. ▲는 직전 {board.period}일보다 상승, ▼는 하락,
           — 는 비교 불가입니다. 공동 순위는 같은 숫자로 표시합니다. 자체 관심
           점수는 조회 수에 참여 시간(분)을 조회 수 한도까지 더합니다. 기사 한
           편이 여러 그룹에 포함될 수 있습니다.

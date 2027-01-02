@@ -153,6 +153,9 @@ test("panel diagram is registered and a revision replaces a snapshot only after 
 });
 
 test("daily drafts preserve selected categories and restrict references at generation", async () => {
+  const {writingRetry}=await import("../lib/pipeline")
+  assert.match(writingRetry("선정 분류와 집필 분류 불일치"),/지정된 분류/)
+  assert.match(writingRetry("참고문헌 중복 또는 미확인 출처"),/UUID/)
   const { editionCategories } = await import("../lib/daily-edition");
   const { outputFormat } = await import("../lib/output-format");
   const categories = Object.keys(writers);
