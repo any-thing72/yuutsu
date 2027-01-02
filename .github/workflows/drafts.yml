@@ -1,6 +1,11 @@
 name: Manazashi review drafts
 on:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: '검증 대기 중인 원고만 처리 (신규 제작 건너뛰기)'
+        type: boolean
+        default: false
   schedule:
     - cron: '17 * * * *'
   push:
@@ -27,7 +32,7 @@ jobs:
       - run: npm ci --omit=dev
       - run: node --import tsx scripts/review-drafts.ts
         env:
-          VERIFY_ONLY: ${{ github.event_name == 'push' && '1' || '0' }}
+          VERIFY_ONLY: ${{ (github.event_name == 'push' || inputs.verify_only) && '1' || '0' }}
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           MODEL_RATES: ${{ vars.MODEL_RATES }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

@@ -5,6 +5,7 @@ import { queueEdition } from "../lib/daily-edition";
 
 async function review() {
   const verifyOnly = process.env.VERIFY_ONLY === "1";
+  if (verifyOnly) console.log("검증 대기열만 처리합니다. 신규 제작은 건너뜁니다.");
   const cfg = await settings();
   if (!cfg.enabled) return;
   if (
