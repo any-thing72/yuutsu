@@ -17,6 +17,7 @@ async function review() {
     const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
     if (!held.ok) return;
     if (!verifyOnly) await recoverInterrupted(false, true);
+    let passed = 0, needsRevision = 0;
     for (let batch = 0; batch < 10; batch++) {
       if (!(await settings()).enabled) break;
       const [job] = await sql`select id from pipeline_jobs
@@ -44,13 +45,16 @@ async function review() {
       const [result] =
         await sql`select status,stage,context->>'version' as version from pipeline_jobs where id=${job.id}`;
       console.log("Draft stage", result.stage, result.status, "version", result.version ?? "-");
-      if (result.stage === 8 && result.status === "완료")
-        console.log("현재 버전 검증 완료. 기존 발행본과 별개로 수정본은 승인 후 발행하세요.");
-      if (result.status === "검증 실패")
+      if (result.stage === 8 && result.status === "완료") passed++;
+      if (result.status === "검증 실패") {
+        needsRevision++;
         console.warn(
           `::warning::검증 미통과 · 원고 v${result.version}의 수정 요청을 편집국에서 확인하세요. 승인 및 발행은 차단됩니다.`,
         );
+      }
     }
+    if (passed || needsRevision)
+      console.log(`::notice::검토 대기 ${passed}편 · 수정 요청 ${needsRevision}편 · 발행은 별도 승인 필요`);
   } finally {
     await lock`select pg_advisory_unlock(24992)`;
     lock.release();
