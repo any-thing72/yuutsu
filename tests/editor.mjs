@@ -83,6 +83,7 @@ try {
   assert.ok(await save.isDisabled());
   await titleField.fill("수정 중");
   await page.locator(".unsaved").waitFor();
+  assert.ok(await page.locator(".review-entry:has(.unsaved) .reject-draft").isHidden());
   assert.ok(await page.getByText("웹 승인", { exact: true }).isHidden());
   await titleField.fill(originalTitle);
   await page.getByText("웹 승인", { exact: true }).waitFor();
@@ -114,6 +115,7 @@ try {
   assert.equal((await sql`select 1 from published where id=${a.id}`).length,0);
   await plain.close();
   await page.reload();
+  await page.locator("details.inbox-review:not([open]) > summary.row").filter({hasText:"Revised"}).click();
   await page.getByText("발행 요청", { exact: true }).click();
   await page.locator("summary.row").filter({hasText:"Revised"}).waitFor({state:"detached"});
   await page.goto(url);

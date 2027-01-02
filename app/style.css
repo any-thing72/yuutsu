@@ -621,13 +621,13 @@ article a.row:hover {
 }
 
 .split > aside .unsaved,
-.split
-  > form[data-edited="true"]
-  ~ aside
-  button:is([value="approve"], [value="manualApprove"], [value="publish"]) {
+.review-entry:has(form[data-edited="true"]) > .reject-draft,
+.split:has(form[data-edited="true"]) > aside .reject-draft,
+.split:has(form[data-edited="true"]) > aside
+  button:is([value="approve"], [value="manualApprove"], [value="publish"], [value="slot"]) {
   display: none;
 }
-.split > form[data-edited="true"] ~ aside .unsaved {
+.split:has(form[data-edited="true"]) > aside .unsaved {
   display: block;
 }
 
