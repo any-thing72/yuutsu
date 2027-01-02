@@ -27,6 +27,11 @@ try {
     }
   }
   const [a] = await sql`select * from articles where title='Revised' limit 1`;
+  // The pipeline suite already published this fixture twice. Keep those
+  // releases on a separate day from the browser's two publication checks.
+  assert.match(process.env.DATABASE_URL, /127\.0\.0\.1:55432\/test_\d+$/);
+  await sql`update publication_jobs set due=now()-interval '2 days',result=result-'releasedAt'
+    where channel='web' and status='발행' and article_id=${a.id}`;
   const url = base + "/admin/edit/" + a.id;
   await sql`update articles set status='검토 대기',updated=now() where id=${a.id}`;
   await sql`insert into fact_checks(article_id,version,result) values(${a.id},${a.version},'{"pass":true,"reason":"UI fixture"}')`;
@@ -110,6 +115,8 @@ try {
   await plain.locator("summary.row").filter({hasText:"Revised"}).tap();
   await plain.getByText("AI 팩트체크",{exact:true}).waitFor();
   await plain.getByText("웹 승인", { exact: true }).tap();
+  await plain.getByText("발행 요청", {exact:true}).waitFor({state:"attached"});
+  await plain.locator("summary.row").filter({hasText:"Revised"}).tap();
   await plain.getByText("발행 요청", {exact:true}).waitFor();
   assert.equal((await sql`select status from articles where id=${a.id}`)[0].status,"승인");
   assert.equal((await sql`select 1 from published where id=${a.id}`).length,0);
@@ -313,7 +320,7 @@ try {
     base + "/articles",
   ]) {
     const res = await reader.goto(url);
-    assert.equal(res.status(), 200);
+    assert.equal(res.status(), url===paidUrl || url===base+"/features" ? 404 : 200);
     assert.ok(!(await res.text()).includes("secret-content-4829"));
   }
   await reader.goto(base + "/account");
@@ -337,7 +344,7 @@ try {
     390,
   );
   await reader.goto(paidUrl);
-  await reader.locator("article").getByText("공개 소개").waitFor();
+  assert.equal(await reader.locator("article").count(),0);
   assert.equal(
     await reader.getByText(/결제|구매하기|구독|secret-content-4829/).count(),
     0,
@@ -363,13 +370,13 @@ try {
   );
   await page.goto(base + "/admin/x?view=write");
   await page.selectOption("select[name=kind]", "공감형");
-  await page.fill("textarea[name=body]", "이 마음은 영원히 끝나지 않는다.");
+  await page.fill("textarea[name=body]", "이 만화는 반드시 사야 한다.");
   await page.getByText("검토용 원고 저장").click();
   await page.getByRole("alert").waitFor();
-  assert.match(await page.inputValue("textarea[name=body]"), /영원히/);
+  assert.match(await page.inputValue("textarea[name=body]"), /반드시/);
   await page.fill(
     "textarea[name=body]",
-    "단체 대화방에 새 소식이 없나 열어 보고, 새 메시지가 여러 개면 일단 다시 닫는다.",
+    "책갈피를 꽂으려다 다음 장 첫 대사를 읽고 다시 자리에 앉는다.",
   );
   await page.getByText("검토용 원고 저장").click();
   await page.getByText("X 발행 승인", { exact: true }).waitFor();
