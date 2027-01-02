@@ -18,7 +18,8 @@ async function review() {
     const [held] = await lock`select pg_try_advisory_lock(24992) ok`;
     if (!held.ok) return;
     if (!verifyOnly) await recoverInterrupted(false, true);
-    let passed = 0, needsRevision = 0;
+    let passed = 0;
+    let needsRevision = 0;
     for (let batch = 0; batch < 10; batch++) {
       if (!(await settings()).enabled) break;
       const [job] = await sql`select id from pipeline_jobs
@@ -54,6 +55,7 @@ async function review() {
         );
       }
     }
+    if (verifyOnly && !passed && !needsRevision) console.log("검증 완료된 원고 없음");
     if (passed || needsRevision)
       console.log(`::notice::검토 대기 ${passed}편 · 수정 요청 ${needsRevision}편 · 발행은 별도 승인 필요`);
   } finally {
