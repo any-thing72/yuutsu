@@ -225,7 +225,8 @@ export function verify(
   const issue = z.object({
     sentence: text,
     reason: text,
-    evidence: text,
+    // A missing citation in a rejection is a finding, not a transport error.
+    evidence: z.string().trim().transform(value => value || "근거 미제시"),
     suggestion: text,
   });
   const result = z

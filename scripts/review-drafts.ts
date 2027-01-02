@@ -48,7 +48,7 @@ async function review() {
         console.log("현재 버전 검증 완료. 기존 발행본과 별개로 수정본은 승인 후 발행하세요.");
       if (result.status === "검증 실패")
         console.warn(
-          "::warning::검증 미통과 · 편집국에서 해당 버전의 검증 지적을 확인하세요. 승인 및 발행은 차단됩니다.",
+          `::warning::검증 미통과 · 원고 v${result.version}의 수정 요청을 편집국에서 확인하세요. 승인 및 발행은 차단됩니다.`,
         );
     }
   } finally {

@@ -195,6 +195,12 @@ test("research to reviewed release and independent X approval", async () => {
     issues: [],
   };
   assert.equal(verify(fact, [], article).pass, false);
+  const missingEvidence = verify({
+    ...fact,
+    issues: [{sentence:"S1",reason:"원문에 없음",evidence:" ",suggestion:"삭제"}],
+  }, [], article);
+  assert.equal(missingEvidence.pass, false);
+  assert.equal(missingEvidence.issues[0].evidence, "근거 미제시");
   // A pass covering only the prose cannot approve an unsupported visual.
   const repair = await advance({ ...fact, claims: ids.map((_:string,i:number)=>({sentence:"S1",quote:"P"+(i+1),supported:true})) });
   assert.match(repair.feedback,/행별 출처/);
