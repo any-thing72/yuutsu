@@ -30,7 +30,7 @@ async function review() {
           await sql`select last_run>now()-coalesce((data->>'hours')::int,24)*interval '1 hour'
           and (coalesce((data->>'hours')::int,24)<>24 or last_run>=date_trunc('day',now(),'Asia/Seoul')) collected from settings`;
         if (s.collected && !(await libraryIds(1, true)).length) {
-          console.log("제작 보류 · 집필 가능한 미사용 자료 없음")
+          console.log("제작 보류 · 집필 가능한 미사용 자료 없음");
           break;
         }
         if (!(await queueEdition())) break;
@@ -48,7 +48,7 @@ async function review() {
         console.log("현재 버전 검증 완료. 기존 발행본과 별개로 수정본은 승인 후 발행하세요.");
       if (result.status === "검증 실패")
         console.warn(
-          "::warning::근거와 반복 문단을 점검하세요. 수정 요청된 버전은 발행할 수 없습니다.",
+          "::warning::검증 미통과 · 편집국에서 해당 버전의 검증 지적을 확인하세요. 승인 및 발행은 차단됩니다.",
         );
     }
   } finally {

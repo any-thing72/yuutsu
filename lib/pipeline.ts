@@ -1234,6 +1234,8 @@ export async function step(onFailure?: (stage: number) => void, only?: string) {
         : stop === "재평가 요청" ? 3
         : stop === "수치 불일치 · 원본 재편집" || stop === "검증 지적 반영" ? 6
         : stop === "주제 재선정" ? 2
+        // Recheck the correction without introducing another unverified visual.
+        : !stop && job.stage === 6 && c.factRepair && job.until_stage >= 8 ? 8
         : null;
       const next = !stop && job.stage < job.until_stage;
       await t`update agent_runs set status=${stop || "완료"},output=${json(result.out)}::text::jsonb where id=${run.id}`;

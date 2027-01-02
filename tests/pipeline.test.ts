@@ -201,8 +201,7 @@ test("research to reviewed release and independent X approval", async () => {
   assert.equal(repair.factRepair, true);
   assert.equal(repair.version, v);
   await assert.rejects(command(id, v, "approve", "tester"));
-  await advance({ review: "rechecked", article });
-  const corrected = await advance({reason: "test", visual: null});
+  const corrected = await advance({ review: "rechecked", article });
   assert.equal(corrected.article, id);
   assert.equal(corrected.version, v + 1);
   v = corrected.version;
@@ -1483,7 +1482,7 @@ test("one study can reach review, but a tangential ending returns to editing", a
       sensitive:false,help:false,checks,claims:[titleClaim,{sentence:"S1",quote:"P1",supported:true,kind:"관찰"}]};
   for(const valid of [false,true]){
     await advance({article,review:"focus"});
-    await advance({reason:"text alone",visual:null});
+    if (!valid) await advance({reason:"text alone",visual:null});
     const state=await advance({...feedback,focused:valid,answersTitle:valid});
     if(!valid){
       assert.equal(state.factRepair,true);
