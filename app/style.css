@@ -857,3 +857,17 @@ nav.news-markets{width:100%;padding:0;margin:0 0 24px;gap:clamp(12px,4vw,32px);f
 .work-note h2{font-size:1rem;font-weight:600;line-height:1.5;margin:0 0 .4em}
 .work-note p{margin:0;font-size:1rem;line-height:1.85}
 .work-note a{font-size:.86rem}
+
+.desk .review-entry { position:relative; border-bottom:1px solid var(--rule) }
+.desk .review-entry > .row, .desk .review-entry > details > summary.row { padding-right:76px }
+.desk details.reject-draft { border:0; padding:0 }
+.desk .reject-draft > summary {
+  cursor:pointer; display:flex; align-items:center; justify-content:center;
+  min-height:44px; min-width:60px; color:var(--green); text-decoration:underline;
+}
+.desk .review-entry > .reject-draft > summary { position:absolute; top:0; right:0 }
+.desk .reject-draft[open] > summary > span:nth-child(2),
+.desk .reject-draft:not([open]) > summary > span:last-child { display:none }
+.desk .reject-draft form { padding:16px; border:1px solid var(--rule); overflow-wrap:anywhere }
+.desk .reject-draft button { background:var(--green); color:white; justify-self:start }
+.desk .inbox-actions > a[href="/admin/rejected"] { background:none; color:var(--ink); text-decoration:underline }

@@ -6,7 +6,7 @@ import { Pending } from "./pending";
 import { Details } from "./details";
 import { DeferredDetail } from "./deferred-detail";
 import { ApprovalForm } from "./approval-form";
-import { manualEligible } from "../lib/editor";
+import { canReject, manualEligible } from "../lib/editor";
 import { SettingsForm } from "./settings-form";
 import { DeskLink, DeskMenu } from "./desk-link";
 import { XDesk } from "./x-desk";
@@ -23,6 +23,7 @@ import { Naver, XRecord } from "./manage";
 import { Copy, Edit } from "./edit";
 const menu: Record<string, string> = {
   "": "검토 대기함",
+  rejected: "반려 원고",
   overview:"운영 현황",series:"시리즈",entities:"작품·작가",comments:"댓글 관리",
   topics: "주제 후보",
   concepts: "만화학 개념",
@@ -115,6 +116,23 @@ function reviewStatus(status: string, job?: string) {
     : status;
 }
 
+function RejectDraft({id, v, title}: {id:string; v:number; title:string}) {
+  return (
+    <details className="reject-draft">
+      <summary><span className="sr-only">{title} </span><span>반려</span><span>취소</span></summary>
+      <form action={act} className="stack">
+        <Pending />
+        <Fields id={id} v={v} back="/admin" />
+        <p>「{title}」을 검토 대기함에서 빼고 반려 원고로 옮깁니다. 원고와 버전 이력은 남습니다.</p>
+        <label>반려 사유 (선택)
+          <textarea name="value" maxLength={500} rows={2} placeholder="예) 기존 기사와 주제 중복" />
+        </label>
+        <button name="op" value="reject">반려 확정</button>
+      </form>
+    </details>
+  );
+}
+
 async function InboxReview({id}: {id:string}) {
   const {categories} = await settings();
   return <Review id={id} categories={categories} inline />;
@@ -158,12 +176,12 @@ async function Review({
   return (
     <div className="split">
       {edit}
-      <ReviewPanel inline={inline} id={id} a={{version:a.version,status:a.status}} />
+      <ReviewPanel inline={inline} id={id} a={{version:a.version,status:a.status,title:a.data.title,live:a.live}} />
     </div>
   );
 }
 
-async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {version:number;status:string}}) {
+async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {version:number;status:string;title:string;live:boolean}}) {
   const v = a.version,
     back = inline ? "/admin" : "/admin/edit/" + id;
   // One database round trip for the review panel. Render with the draft in
@@ -319,11 +337,10 @@ async function ReviewPanel({ id, a, inline }: {inline:boolean; id: string; a: {v
             <button name="op" value="verify" disabled={pending}>
               재검증
             </button>
-            <button name="op" value="reject">
-              반려
-            </button>
+
           </div>
         </form>
+        {!inline && !a.live && canReject(a.status) && <RejectDraft id={id} v={v} title={a.title} />}
         {a.status === "발행" && (
           <Link href={"/article/" + id} prefetch={false}>
             웹 발행본 열기 ↗
@@ -644,9 +661,9 @@ export default async function Desk({
         ))}
       </>
     );
-  } else if (["", "published", "channels"].includes(tab)) {
+  } else if (["", "published", "channels", "rejected"].includes(tab)) {
     const rows =
-      await sql`select a.*,(select due from publication_jobs where article_id=a.id and channel='web' and status='예약' limit 1) scheduled,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where ${tab}='channels' or (${tab}='published')=(status='발행') order by case when ${tab}='' and status in ('검토 대기','수동 검토','수정 요청','승인') then 0 else 1 end,updated desc limit ${n}`;
+      await sql`select a.*,case when a.status='반려' then (select body from editorial_feedback where article_id=a.id and version=a.version order by created desc limit 1) end rejection,(select due from publication_jobs where article_id=a.id and channel='web' and status='예약' limit 1) scheduled,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where case ${tab}::text when 'rejected' then a.status='반려' when 'published' then a.status='발행' when 'channels' then a.status<>'반려' else a.status not in ('발행','반려') end order by case when ${tab}='' and status in ('검토 대기','수동 검토','수정 요청','승인') then 0 else 1 end,updated desc limit ${n}`;
     // Bound the inbox payload to one ready manuscript, even on long lists.
     const current = !tab && rows.find(r => ["검토 대기", "승인", "수동 검토", "수정 요청"].includes(r.status));
     more = rows.length === n;
@@ -657,6 +674,7 @@ export default async function Desk({
             <Link prefetch={false} href="/admin/edit/new">
               새 원고
             </Link>
+            <Link prefetch={false} href="/admin/rejected">반려 원고</Link>
             <details><summary>자동 제작</summary><Run range="0-8">수집부터 검증까지 실행</Run></details>
           </div>
         )}
@@ -668,7 +686,10 @@ export default async function Desk({
           />
         )}
         {!rows.length && <p>{tab ? "표시할 기사가 없습니다." : "검토할 원고가 없습니다."}</p>}
-        {rows.map((r) => current === r ? (
+        {tab === "rejected" && <Link href="/admin">검토 대기함으로</Link>}
+        {rows.map((r) => (
+          <div key={r.id} className={!tab && !r.published_at && canReject(r.status) ? "review-entry" : undefined}>
+          {current === r ? (
           <details className="inbox-review" key={r.id}>
             <summary className="row">
               <strong>{r.title}</strong>
@@ -713,10 +734,13 @@ export default async function Desk({
                         : "미작성"}
                 </>
               ) : (
-                (r.scheduled?"예약 · "+when(r.scheduled):reviewStatus(r.status, r.verification)) + " " + (r.reason || "")
+                r.rejection || (r.scheduled?"예약 · "+when(r.scheduled):reviewStatus(r.status, r.verification)) + " " + (r.reason || "")
               )}
             </span>
           </Link>
+          )}
+          {!tab && !r.published_at && canReject(r.status) && <RejectDraft id={r.id} v={r.version} title={r.title} />}
+          </div>
         ))}
         {tab === "channels" && (
           <>

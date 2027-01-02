@@ -223,6 +223,10 @@ export async function manualEligible(
   return !!match;
 }
 
+export function canReject(status: string) {
+  return ["검토 대기", "수동 검토", "수정 요청"].includes(status);
+}
+
 export async function command(
   id: string,
   v: number,
@@ -339,18 +343,28 @@ export async function command(
       if (channel === "web") await t`delete from published where id=${id}`;
       if (channel === "web")
         await t`update articles set status='검토 대기' where id=${id} and status in ('승인','발행')`;
-    } else if (op === "reject" || op === "revise" || op === "verify") {
+    } else if (op === "reject") {
+      check(channel === "web" && canReject(a.status), "현재 검토 중인 원고만 반려할 수 있습니다.");
+      check(value.trim().length <= 500, "반려 사유는 500자 이내로 입력하세요.");
+      check(!(await t`select 1 from published where id=${id}
+        union all select 1 from editorial_approvals where article_id=${id} and revoked is null
+        union all select 1 from publication_jobs where article_id=${id} and status in ('예약','발행 중','확인 필요')
+        union all select 1 from pipeline_jobs where context->>'article'=${id} and stage between 5 and 8 and status in ('대기','실행 중')`).length,
+        "진행 중인 작업이나 발행·승인 상태를 먼저 확인하세요.");
+      await t`update articles set status='반려',updated=now() where id=${id}`;
+      await t`insert into editorial_feedback(article_id,version,body)
+        values(${id},${v},${value.trim() ? "반려 · " + value.trim() : "반려 · 사유 미입력"})`;
+    } else if (op === "revise" || op === "verify") {
       await revoke(t, id);
-      await t`update articles set status=${op === "reject" ? "반려" : op === "revise" ? "수정 요청" : "검증 중"} where id=${id}`;
+      await t`update articles set status=${op === "revise" ? "수정 요청" : "검증 중"} where id=${id}`;
       if (value)
         await t`insert into editorial_feedback(article_id,version,body) values(${id},${v},${value})`;
-      if (op !== "reject")
-        await enqueue(
-          op === "revise" ? 6 : 8,
-          8,
-          { article: id, version: v, topic: a.topic_id, feedback: value },
-          t,
-        );
+      await enqueue(
+        op === "revise" ? 6 : 8,
+        8,
+        { article: id, version: v, topic: a.topic_id, feedback: value },
+        t,
+      );
     } else if (op === "xgen" || op === "xsave") {
       check(
         passed && !x?.results.length,

@@ -175,6 +175,7 @@ test("research to reviewed release and independent X approval", async () => {
     visual: {type:"비교",after:1,sources:ids,rows:[{label:"빈도",detail:"얼마나 자주"},{label:"정도",detail:"얼마나 많이"}]},
   });
   const fact = {
+    comparison,
     checks,
     focused: true,
     answersTitle: true,
@@ -310,6 +311,7 @@ test("resubmission, scheduled publication and source changes", async () => {
   const source = refs[0];
   await rerun(r.id);
   await advance({
+    comparison,
     checks,
     focused: true,
     answersTitle: true,
@@ -1484,7 +1486,7 @@ test("one study can reach review, but a tangential ending returns to editing", a
   await advance({analysis:"design",limitations:"sample",sufficient:true,selected:[{id,contribution:"method"}]});
   const article={title:"What did the measurement capture?",category:"산업",blocks:[{type:"문단",text:"Answer."}],refs:[{id,location:"Methods"}]};
   const draft=await advance({...article,comparison});
-  const feedback={pass:true,focused:true,answersTitle:true,issues:[],readability:"ok",reason:"ok",
+  const feedback={comparison,pass:true,focused:true,answersTitle:true,issues:[],readability:"ok",reason:"ok",
       sensitive:false,help:false,checks,claims:[titleClaim,{sentence:"S1",quote:"P1",supported:true,kind:"관찰"}]};
   for(const valid of [false,true]){
     await advance({article,review:"focus"});
@@ -1581,4 +1583,38 @@ test("reverse-coded moderator translates score direction into concept direction"
   assert.deepEqual(auditArticle(report,line,evidence).problems,[]);
   report.contrasts[0].describedAt="낮음";
   assert.match(auditArticle(report,{S1:"가족이 건강하지 않을수록 간접효과가 컸다."},evidence).problems.join(),/척도 방향/);
+});
+
+test("standalone recovery checks other manuscripts and blocks a repeated finding even with valid evidence", async () => {
+  const [source] = await sql`select source_id id from source_documents where jsonb_array_length(sections)>0 limit 1`;
+  const article = {title:"같은 설명을 새 제목으로", category:"창작",
+    blocks:[{type:"문단",text:"같은 결론."}], refs:[{id:source.id,location:"자료"}]};
+  const first = await sql.begin(t=>save(t,{...article,title:"이전 원고의 질문"},undefined,undefined,undefined,"검토 대기"));
+  const copy = await sql.begin(t=>save(t,article));
+  await enqueue(8,8,{...copy,attempts:[]});
+  const [job]=await sql`select id from pipeline_jobs where context->>'article'=${copy.article}`;
+  ai = {comparison:{...comparison,repeatsCore:true,overlap:"동일한 설명"},pass:true,
+    focused:true,answersTitle:true,issues:[],readability:"ok",reason:"ok",sensitive:false,help:false,
+    checks,claims:[titleClaim,{sentence:"S1",quote:"P1",supported:true,kind:"관찰"}]};
+  assert.ok(await step(undefined,job.id));
+  const [checked]=await sql`select a.status,f.result,r.input->'input'->'archive' archive
+    from articles a join fact_checks f on f.article_id=a.id join agent_runs r on r.job_id=${job.id} where a.id=${copy.article}`;
+  assert.ok(checked.archive.some((x:{title:string})=>x.title==="이전 원고의 질문"));
+  assert.ok(!checked.archive.some((x:{title:string})=>x.title===article.title));
+  assert.equal(checked.status,"수정 요청");
+  assert.equal(checked.result.pass,false);
+  assert.match(checked.result.reason,/핵심 발견 중복/);
+  await assert.rejects(command(copy.article,1,"approve","editor"));
+  await assert.rejects(command(copy.article,2,"reject","editor"),/최신 버전/);
+  await command(copy.article,1,"reject","editor","주제 중복");
+  await assert.rejects(command(copy.article,1,"reject","editor"),/검토 중/);
+  const [row]=await sql`select status, body from articles a join editorial_feedback f on a.id=f.article_id where a.id=${copy.article}`;
+  assert.equal(row.status,"반려");
+  assert.match(row.body,/주제 중복/);
+  assert.equal((await sql`select * from article_versions where article_id=${copy.article}`).length,1);
+  await sql`insert into published(id,data) values(${first.article},'{}')`;
+  await assert.rejects(command(first.article,1,"reject","editor"),/발행/);
+  assert.equal((await sql`select * from published where id=${first.article}`).length,1);
+  await sql`delete from published where id=${first.article}`;
+  await command(first.article,1,"reject","editor");
 });
