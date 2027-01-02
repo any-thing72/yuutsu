@@ -833,10 +833,6 @@ article figure img{object-fit:contain;max-height:65vh}
 .desk .newsroom form button {border:0;background:transparent;font-size:13px;color:#605951}
 .desk-page {min-width:0}
 .desk-page>h1 {margin:0 0 24px;padding:0 0 16px;border-bottom:1px solid;font-size:26px}
-.desk .inbox-actions details {border:0;padding:0}
-.inbox-actions summary {display:flex;align-items:center;color:#605951}
-.inbox-actions summary::after {content:" ＋"}
-.inbox-actions details[open] summary::after {content:" −"}
 .inbox-actions>a {padding:8px 16px;background:var(--green);color:white}
 .desk-page>.row {color:var(--ink)}
 @media(max-width:900px) {
@@ -870,4 +866,4 @@ nav.news-markets{width:100%;padding:0;margin:0 0 24px;gap:clamp(12px,4vw,32px);f
 .desk .reject-draft:not([open]) > summary > span:last-child { display:none }
 .desk .reject-draft form { padding:16px; border:1px solid var(--rule); overflow-wrap:anywhere }
 .desk .reject-draft button { background:var(--green); color:white; justify-self:start }
-.desk .inbox-actions > a[href="/admin/rejected"] { background:none; color:var(--ink); text-decoration:underline }
+.desk .desk-related { display:inline-flex; align-items:center; min-height:44px; text-decoration:underline; margin-bottom:12px }

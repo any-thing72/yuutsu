@@ -165,6 +165,7 @@ try {
       "entities",
       "sources",
       "topics",
+      "rejected",
       "analytics",
       "edit/new",
       "runs",

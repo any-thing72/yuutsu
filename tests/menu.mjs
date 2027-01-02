@@ -16,6 +16,8 @@ try {
   await page.fill("[name=password]", process.env.LOCAL_PASSWORD);
   await page.getByRole("button", { name: "로그인" }).tap();
   await page.locator(".desk-menu").waitFor();
+  assert.equal(await page.locator('.newsroom #desk-links > div a').count(),8);
+  assert.equal(await page.locator('a[href="/admin/topics"],a[href="/admin/rejected"]').count(),0);
   for (const width of [320, 375, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     for (const selector of [".desk > .desk-menu", ".x-desk > .desk-menu"]) {
@@ -41,7 +43,8 @@ try {
       }
       if (selector.startsWith(".desk ")) {
         if (!(await page.locator("#desk-links").isVisible())) await page.locator(".newsroom>button").tap();
-        await page.locator('.newsroom a[href="/admin/x"]').tap();
+        await page.locator('.newsroom a[href="/admin/channels"]').tap();
+        await page.locator('.desk-related[href="/admin/x"]').tap();
         await page.locator(".x-desk > .desk-menu").waitFor();
       }
     }

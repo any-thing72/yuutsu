@@ -58,6 +58,25 @@ try {
   assert.equal(page.url(),base+"/admin");
   await page.context().setOffline(false);
   await page.getByText("웹 승인", { exact: true }).waitFor();
+  // Rejection requires an explicit destructive action, including on mobile.
+  const [candidateDraft] = await sql`insert into articles(title,category,status)
+    values('모바일 반려 확인','창작','검토 대기') returning id`;
+  await sql`insert into article_versions(article_id,version,data)
+    select ${candidateDraft.id},1,jsonb_set(data,'{title}','"모바일 반려 확인"')
+    from article_versions where article_id=${a.id} and version=${a.version}`;
+  await page.reload();
+  const entry = page.locator(".review-entry").filter({hasText:"모바일 반려 확인"});
+  const reject = entry.locator(".reject-draft summary");
+  await reject.click();
+  await reject.click();
+  assert.equal(await entry.getByText("반려하고 삭제").isVisible(),false);
+  await reject.click();
+  await entry.getByText("반려하고 삭제").click();
+  await entry.waitFor({state:"detached"});
+  assert.equal((await sql`select 1 from articles where id=${candidateDraft.id}`).length,0);
+  assert.equal((await sql`select 1 from article_versions where article_id=${candidateDraft.id}`).length,0);
+  await page.locator("summary.row").filter({ hasText: "Revised" }).click();
+  await page.getByText("웹 승인", { exact: true }).waitFor();
   const titleField = page.getByLabel("제목", { exact: true });
   const originalTitle = await titleField.inputValue();
   const save = page.getByText("저장 후 재검증", { exact: true });

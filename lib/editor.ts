@@ -227,6 +227,55 @@ export function canReject(status: string) {
   return ["검토 대기", "수동 검토", "수정 요청"].includes(status);
 }
 
+// Only called while the exact version of the parent article is locked.
+// Publication, reader and payment records must never be removed by rejection.
+async function discardDraft(t: Tx, id: string, topic: string | null) {
+  const [protectedRecord] = await t`select 1 from published where id=${id}
+    union all select 1 from editorial_approvals where article_id=${id} and revoked is null
+    union all select 1 from publication_jobs where article_id=${id}
+    union all select 1 from channel_posts where article_id=${id}
+      and (results is distinct from '[]'::jsonb or posted_at is not null or external_url is not null or planned_at is not null)
+    union all select 1 from x_posts where source=${id}
+    union all select 1 from comments where article=${id}
+    union all select 1 from product_contents where article=${id}
+    union all select 1 from entitlements where article=${id}
+    union all select 1 from content_access_policies where article=${id} and paid
+    union all select 1 from correction_records where article=${id}
+    union all select 1 from pipeline_jobs where (context->>'article'=${id} or context->>'topic'=${topic})
+      and status in ('대기','실행 중') limit 1`;
+  check(!protectedRecord, "작업 중이거나 승인·발행 기록, 댓글 또는 결제 연결이 있는 원고는 삭제할 수 없습니다.");
+
+  // Retain accounting and daily attempt limits without keeping recoverable drafts.
+  await t`with discarded as (
+    update pipeline_jobs set context=jsonb_strip_nulls(jsonb_build_object(
+      'discarded',true,'editionDay',context->'editionDay','editionIndex',context->'editionIndex')),
+      error=null where context->>'article'=${id} returning id
+    ) update agent_runs set input=jsonb_strip_nulls(jsonb_build_object(
+      'discarded',true,'openai',input->'openai')),output=null,error=null
+      where job_id in (select id from discarded)`;
+  if (topic) {
+    await t`update topics set evaluation=coalesce(evaluation,'{}'::jsonb) ||
+      '{"accepted":false,"discarded":true}'::jsonb where id=${topic}`;
+  }
+  await t`with
+    versions as (delete from article_versions where article_id=${id}),
+    blocks as (delete from article_blocks where article_id=${id}),
+    citations as (delete from article_citations where article_id=${id}),
+    claims as (delete from article_claims where article_id=${id}),
+    checks as (delete from fact_checks where article_id=${id}),
+    reviews as (delete from readability_reviews where article_id=${id}),
+    feedback as (delete from editorial_feedback where article_id=${id}),
+    approvals as (delete from editorial_approvals where article_id=${id} and revoked is not null),
+    posts as (delete from channel_posts where article_id=${id}),
+    concepts as (delete from article_concepts where article=${id}),
+    series as (delete from collection_articles where article=${id}),
+    policies as (delete from content_access_policies where article=${id} and not paid),
+    experts as (delete from expert_reviews where article=${id}),
+    analyses as (delete from analysis_records where article=${id})
+    delete from editorial_ratings where article=${id}`;
+  await t`delete from articles where id=${id}`;
+}
+
 export async function command(
   id: string,
   v: number,
@@ -343,17 +392,9 @@ export async function command(
       if (channel === "web") await t`delete from published where id=${id}`;
       if (channel === "web")
         await t`update articles set status='검토 대기' where id=${id} and status in ('승인','발행')`;
-    } else if (op === "reject") {
+    } else if (op === "rejectDelete") {
       check(channel === "web" && canReject(a.status), "현재 검토 중인 원고만 반려할 수 있습니다.");
-      check(value.trim().length <= 500, "반려 사유는 500자 이내로 입력하세요.");
-      check(!(await t`select 1 from published where id=${id}
-        union all select 1 from editorial_approvals where article_id=${id} and revoked is null
-        union all select 1 from publication_jobs where article_id=${id} and status in ('예약','발행 중','확인 필요')
-        union all select 1 from pipeline_jobs where context->>'article'=${id} and stage between 5 and 8 and status in ('대기','실행 중')`).length,
-        "진행 중인 작업이나 발행·승인 상태를 먼저 확인하세요.");
-      await t`update articles set status='반려',updated=now() where id=${id}`;
-      await t`insert into editorial_feedback(article_id,version,body)
-        values(${id},${v},${value.trim() ? "반려 · " + value.trim() : "반려 · 사유 미입력"})`;
+      await discardDraft(t, id, a.topic_id);
     } else if (op === "revise" || op === "verify") {
       await revoke(t, id);
       await t`update articles set status=${op === "revise" ? "수정 요청" : "검증 중"} where id=${id}`;
@@ -454,6 +495,7 @@ export async function rerun(runId: string) {
     const [r] =
       await t`select r.*,j.until_stage from agent_runs r join pipeline_jobs j on j.id=r.job_id where r.created>=(select magazine_since from settings) and r.id=${runId}`;
     check(r && r.status !== "실행 중", "완료된 단계가 아닙니다.");
+    check(!r.input?.discarded, "반려해 삭제된 원고는 재실행할 수 없습니다.");
     const c = r.input.context;
     delete c.retries;
     if (r.stage >= 3 && r.stage <= 8) {

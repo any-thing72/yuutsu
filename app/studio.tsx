@@ -275,7 +275,7 @@ export async function Studio({
   q: Record<string, string>;
 }) {
   const articles =
-    await sql`select id,title,comments_paused from articles order by updated desc`;
+    await sql`select id,title,comments_paused from articles where status<>'반려' order by updated desc`;
   if (tab === "comments") {
     const rows =
       await sql`select c.id,c.body,c.article,c.nickname,c.state,c.suspect,c.created,a.title,b.expires,(select count(*)::int from comment_votes where comment=c.id and kind='신고') reports from comments c join articles a on c.article=a.id left join comment_blocks b on c.actor=b.actor where (${q.article || ""}='' or a.id::text=${q.article || ""}) and case ${q.filter || ""}::text when '신고' then exists(select from comment_votes where comment=c.id and kind='신고') when '질문' then body ~ '[?？]' when '스팸' then suspect else true end order by c.created desc limit 100`;

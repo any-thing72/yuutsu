@@ -13,7 +13,7 @@ import { XDesk } from "./x-desk";
 import { Batch } from "./clipboard";
 import { Manage, ReviewTools } from "./manage";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { sql, local, settings } from "../lib/db";
 import { excludedBrowser } from "../lib/traffic";
 import { identify } from "../lib/auth";
@@ -23,9 +23,7 @@ import { Naver, XRecord } from "./manage";
 import { Copy, Edit } from "./edit";
 const menu: Record<string, string> = {
   "": "검토 대기함",
-  rejected: "반려 원고",
   overview:"운영 현황",series:"시리즈",entities:"작품·작가",comments:"댓글 관리",
-  topics: "주제 후보",
   concepts: "만화학 개념",
   collections: "연재 기획",
   analytics: "방문·검색 트렌드 분석",
@@ -123,11 +121,8 @@ function RejectDraft({id, v, title}: {id:string; v:number; title:string}) {
       <form action={act} className="stack">
         <Pending />
         <Fields id={id} v={v} back="/admin" />
-        <p>「{title}」을 검토 대기함에서 빼고 반려 원고로 옮깁니다. 원고와 버전 이력은 남습니다.</p>
-        <label>반려 사유 (선택)
-          <textarea name="value" maxLength={500} rows={2} placeholder="예) 기존 기사와 주제 중복" />
-        </label>
-        <button name="op" value="reject">반려 확정</button>
+        <p>「{title}」 원고 1편을 반려합니다. 전체 버전 {v}개와 검토 내역, 채널 초안이 영구 삭제됩니다. 공유 자료는 유지됩니다.</p>
+        <button name="op" value="rejectDelete">반려하고 삭제</button>
       </form>
     </details>
   );
@@ -451,6 +446,12 @@ export default async function Desk({
   const tab = alternate ? "edit" : path[1] || "";
   const id = alternate || path[2];
   if (tab === "edit" && id !== "new" && !z.uuid().safeParse(id).success) notFound();
+  const related: Record<string,string> = {
+    series:"entities", channels:"x", analytics:"overview", settings:"runs",
+  };
+  const parent = Object.keys(related).find(k => related[k] === tab);
+  const active = tab === "edit" ? "" : parent ?? tab;
+  const sibling = related[tab] ?? parent;
   const error = q.error && <p role="alert">{q.error}</p>;
   if (!(await identify()))
     return (
@@ -479,6 +480,7 @@ export default async function Desk({
         </form>
       </main>
     );
+  if (tab === "topics" || tab === "rejected") redirect("/admin");
   const cfg = tab === "settings" || tab === "edit" ? await settings() : null;
   const n = Math.max(1, Math.min(1000, Math.floor(Number(q.limit)) || 20));
   let content,
@@ -532,8 +534,7 @@ export default async function Desk({
         <div className="bar">
           <Run range="0-1">Crossref 수집</Run>
           <Run range="2-8">보관 자료로 기사 제작</Run>
-
-          <Run range="2-3">주제 발굴</Run>
+          <Run range="0-8">수집부터 검증까지 실행</Run>
         </div>
         <SourceDesk provider={provider}/>
         <details>
@@ -570,49 +571,6 @@ export default async function Desk({
         {rows.map((r) => (
           <section key={r.id}>
             <Source s={r} />
-            <Run range="2-3" id={r.id}>
-              이 자료로 주제 발굴
-            </Run>
-          </section>
-        ))}
-      </>
-    );
-  } else if (tab === "topics") {
-    const rows =
-      await sql`select t.*,a.id article,prev.question prior_question,prev.evaluation prior_evaluation from topics t left join topics prev on prev.id::text=t.data->>'improvedFrom' left join articles a on a.topic_id=t.id order by t.created desc limit ${n}`;
-    more = rows.length === n;
-    content = (
-      <>
-        <Run range="2-3">주제 발굴</Run>
-        {rows.map((r) => (
-          <section key={r.id}>
-            <h2>{r.question}</h2>
-            {r.prior_question && (
-              <details>
-                <summary>편집 전 질문 · {r.prior_evaluation?.total}점</summary>
-                <p>{r.prior_question}</p>
-                <p>{r.prior_evaluation?.reason}</p>
-              </details>
-            )}
-            <Details
-              value={{
-                ...r.data,
-                question: undefined,
-                improvedFrom: undefined,
-              }}
-            />
-            <Details value={r.evaluation} />
-            {r.article ? (
-              <Link prefetch={false} href={"/admin/edit/" + r.article}>
-                원고 열기
-              </Link>
-            ) : (
-              r.evaluation?.accepted && (
-                <Run id={r.id} range="4-8">
-                  기사 제작
-                </Run>
-              )
-            )}
           </section>
         ))}
       </>
@@ -620,15 +578,12 @@ export default async function Desk({
   } else if (tab === "runs") {
     const rows =
       await sql`select j.*,coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'stage',r.stage,'status',r.status,'cost',r.cost,'error',r.error) order by r.created) from agent_runs r where r.job_id=j.id),'[]') runs
-      from (select id,stage,status,created,error from pipeline_jobs where created>=(select magazine_since from settings) order by created desc limit ${n}) j order by j.created desc`;
+      from (select id,stage,status,created,error,context ? 'discarded' as discarded from pipeline_jobs where created>=(select magazine_since from settings) order by created desc limit ${n}) j order by j.created desc`;
     more = rows.length === n;
     content = (
       <>
         <div className="bar">
           <Link prefetch={false} href="/admin/analytics#tokens">토큰 사용량</Link>
-          <details><summary>자동 제작</summary><Run range="0-8">수집부터 검증까지 실행</Run></details>
-          <Run range="0-1">Crossref 수집</Run>
-          <Run range="2-8">보관 자료로 기사 제작</Run>
           <Link prefetch={false} href="/admin/runs">
             새로고침
           </Link>
@@ -641,6 +596,7 @@ export default async function Desk({
             {r.created.toLocaleString("ko", { timeZone: "Asia/Seoul" })}
             <p role="alert">{r.error}</p>
             {r.runs.map((s: Record<string, any>) => (
+              r.discarded ? <p key={s.id}>{stages[s.stage]} · 원고 삭제됨 · ${s.cost}</p> :
               <DeferredDetail
                 key={s.id}
                 kind="run"
@@ -661,9 +617,9 @@ export default async function Desk({
         ))}
       </>
     );
-  } else if (["", "published", "channels", "rejected"].includes(tab)) {
+  } else if (["", "published", "channels"].includes(tab)) {
     const rows =
-      await sql`select a.*,case when a.status='반려' then (select body from editorial_feedback where article_id=a.id and version=a.version order by created desc limit 1) end rejection,(select due from publication_jobs where article_id=a.id and channel='web' and status='예약' limit 1) scheduled,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where case ${tab}::text when 'rejected' then a.status='반려' when 'published' then a.status='발행' when 'channels' then a.status<>'반려' else a.status not in ('발행','반려') end order by case when ${tab}='' and status in ('검토 대기','수동 검토','수정 요청','승인') then 0 else 1 end,updated desc limit ${n}`;
+      await sql`select a.*,(select due from publication_jobs where article_id=a.id and channel='web' and status='예약' limit 1) scheduled,case when a.status='검증 중' then (select j.status from pipeline_jobs j where j.stage=8 and j.context->>'article'=a.id::text and j.context->>'version'=a.version::text order by j.created desc limit 1) end verification,n.revision,x.posts,x.results,x.posted_at xdate,n.planned_at,n.posted_at,n.failure,n.posts->>'paid' np,w.published_at, array(select channel from editorial_approvals e where e.article_id=a.id and revoked is null) approved,(select result->>'reason' from fact_checks f where article_id=a.id and f.version=a.version order by created desc limit 1) reason from articles a left join channel_posts x on x.article_id=a.id and x.channel='x' left join channel_posts n on n.article_id=a.id and n.channel='naver' left join published w on w.id=a.id where case ${tab}::text when 'published' then a.status='발행' when 'channels' then a.status<>'반려' else a.status not in ('발행','반려') end order by case when ${tab}='' and status in ('검토 대기','수동 검토','수정 요청','승인') then 0 else 1 end,updated desc limit ${n}`;
     // Bound the inbox payload to one ready manuscript, even on long lists.
     const current = !tab && rows.find(r => ["검토 대기", "승인", "수동 검토", "수정 요청"].includes(r.status));
     more = rows.length === n;
@@ -674,8 +630,6 @@ export default async function Desk({
             <Link prefetch={false} href="/admin/edit/new">
               새 원고
             </Link>
-            <Link prefetch={false} href="/admin/rejected">반려 원고</Link>
-            <details><summary>자동 제작</summary><Run range="0-8">수집부터 검증까지 실행</Run></details>
           </div>
         )}
         {tab === "channels" && (
@@ -686,7 +640,6 @@ export default async function Desk({
           />
         )}
         {!rows.length && <p>{tab ? "표시할 기사가 없습니다." : "검토할 원고가 없습니다."}</p>}
-        {tab === "rejected" && <Link href="/admin">검토 대기함으로</Link>}
         {rows.map((r) => (
           <div key={r.id} className={!tab && !r.published_at && canReject(r.status) ? "review-entry" : undefined}>
           {current === r ? (
@@ -734,7 +687,7 @@ export default async function Desk({
                         : "미작성"}
                 </>
               ) : (
-                r.rejection || (r.scheduled?"예약 · "+when(r.scheduled):reviewStatus(r.status, r.verification)) + " " + (r.reason || "")
+                (r.scheduled?"예약 · "+when(r.scheduled):reviewStatus(r.status, r.verification)) + " " + (r.reason || "")
               )}
             </span>
           </Link>
@@ -787,14 +740,11 @@ export default async function Desk({
       <DeskMenu key={tab}>
         <DeskLink href="/">{media}</DeskLink>
         {Object.entries({
-          원고: ["", "topics", "sources"],
-          기획: ["series", "collections", "entities", "concepts"],
-          발행: ["channels", "x", "published"],
-          독자: ["comments", "analytics", "sales"],
-          운영: ["overview", "runs", "settings"],
+          편집: ["", "published", "series", "sources"],
+          운영: ["channels", "comments", "analytics", "settings"],
         }).map(([group, keys]) => (
           <div key={group}><strong>{group}</strong>
-            {keys.map(k => <DeskLink key={k} active={tab === k} href={k ? "/admin/" + k : "/admin"}>{menu[k]}</DeskLink>)}
+            {keys.map(k => <DeskLink key={k} active={active === k} href={k ? "/admin/" + k : "/admin"}>{menu[k]}</DeskLink>)}
           </div>
         ))}
         <form action={act}>
@@ -806,6 +756,7 @@ export default async function Desk({
       </DeskMenu>
       <div className="desk-page">
       <h1>{menu[tab] || (id === "new" ? "새 원고" : "기사 검토")}</h1>
+      {sibling && <Link className="desk-related" prefetch={false} href={"/admin/"+sibling}>{menu[sibling]} →</Link>}
       {error}
       {content}
       {more && (
